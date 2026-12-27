@@ -31,9 +31,9 @@ type provider struct {
 // 6 = v0.3.3, 7 = v0.3.4, 8 = v0.4.1, 9 = v0.4.2, 10 = v0.5.1, 11 = v0.5.2,
 // 12 = v0.5.3, 13 = v0.5.4, 14 = v0.5.7, 15 = v0.5.8, 16 = v0.5.10, 17 = v0.5.11,
 // 18 = v0.5.12, 19 = v0.5.13, 20 = v0.5.14, 21 = v0.5.15, 22 = v0.5.16,
-// 23 = v0.5.17, 24 = v0.5.18, 25 = v0.5.19
+// 23 = v0.5.17, 24 = v0.5.18, 25 = v0.5.19, 26 = v0.5.20
 // (inventories before v0.2.0 carry no version).
-const RulesVersion = 25
+const RulesVersion = 26
 
 // ponytail: a static table, not a plugin system. Adding a vendor = one entry
 // here (+ a model family below if it has proprietary model ids).
@@ -976,8 +976,10 @@ var (
 	pyprojDepRe = regexp.MustCompile(`["']([A-Za-z][\w.-]*)\s*(?:\[[^\]]*\])?\s*(?:[<>=!~;"']|$)|^\s*([A-Za-z][\w.-]*)\s*=`)
 	urlRe       = hinted(`(?i)\b(https?|wss?)://([a-z0-9][a-z0-9.-]*\.[a-z]{2,})([^\s"'\x60]*)`)
 	urlModelRe  = regexp.MustCompile(`/(?:models|deployments)/([\w.@-]+)`)
-	literalRe   = regexp.MustCompile("\"([^\"\\\\\\n]{2,160})\"|'([^'\\\\\\n]{2,160})'|`([^`\\\\\\n]{2,160})`")
-	cfgValueRe  = regexp.MustCompile(`[:=]\s*([\w./:@-]{2,160})\s*(?:#.*)?$`)
+	// literalRe takes empty and one-letter strings too, so the quotes after
+	// them stay paired ({ name: "a", model: "gpt-5" }); literalsAt drops those.
+	literalRe  = regexp.MustCompile("\"([^\"\\\\\\n]{0,160})\"|'([^'\\\\\\n]{0,160})'|`([^`\\\\\\n]{0,160})`")
+	cfgValueRe = regexp.MustCompile(`[:=]\s*([\w./:@-]{2,160})\s*(?:#.*)?$`)
 	// regionRe: group 1 the key (AI_GATEWAY_BEDROCK_REGION), group 2 the region,
 	// also behind a default (z.string().default("us-east-1"), ?? "x", getenv("K", "x")).
 	regionRe    = hinted(`(?i)\b((?:\w+_)?(?:region(?:_?name)?|aws_?region|location))["']?\s*[:=]\s*(?:[^"'\n,;]{0,60}?(?:\.default\(|\?\?|\|\||\bor\b)\s*|[\w.$]*(?:getenv|Getenv|get)\(\s*["'][^"']*["']\s*,\s*)?["']([a-z]{2,}(?:-[a-z]+)+-?\d+)["']`)

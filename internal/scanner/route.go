@@ -37,6 +37,8 @@ var (
 	// goGenaiHelperRe: google.golang.org/genai functions that build a value.
 	goGenaiHelperRe = regexp.MustCompile(`^(?:Text|Ptr|New(?:Content|Part|ModelContent|UserContent)\w*)$`)
 	openaiAzureRe   = regexp.MustCompile(`\bopenai\.api_type\s*=\s*["']azure`)
+	azureTypeRe     = regexp.MustCompile(`\bapi_type["']?\s*(?:=>|[:=])\s*(?::azure\b|["']azure)`)
+	heliconeRe      = regexp.MustCompile(`https?://(oai|anthropic)\.(?:helicone\.ai|hconeai\.com)`)
 	spreadArgRe     = regexp.MustCompile(`(?:\*\*|\.\.\.)\s*([A-Za-z_$][\w$]*)\s*[,)}]|^\(\s*([A-Za-z_$][\w$]*)\s*\)`)
 	goBaseOptRe     = regexp.MustCompile(`\boption\.WithBaseURL\(\s*(\w+|"[^"]*")\s*\)`)
 	goAssignRe      = regexp.MustCompile(`^\s*(?:var\s+)?(\w+)\s*(?::=|=)\s*$`)

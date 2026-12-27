@@ -1960,6 +1960,14 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 					add(&out, carrierCall(f, "openai.base_url", host, port, set))
 				}
 			}
+			// oai.helicone.ai and anthropic.helicone.ai pass the request on to that
+			// maker: both companies get the prompt.
+			if m := heliconeRe.FindStringSubmatchIndex(line); m != nil && canSend {
+				if id := map[string]string{"oai": "openai", "anthropic": "anthropic"}[line[m[2]:m[3]]]; !vseen[id] {
+					vseen[id] = true
+					add(&out, f("vendor-call", id, line[m[2]:m[1]]+" (through Helicone)"))
+				}
+			}
 			for _, v := range libs.find(line, lines, i, f) {
 				if !vseen[v.Provider] {
 					vseen[v.Provider] = true
@@ -3955,6 +3963,9 @@ func baseURL(w string) (host, port string, set, optional bool) {
 		}
 		return "bedrock", "", true, false
 	}
+	if azureTypeRe.MatchString(w) { // ruby-openai: OpenAI::Client.new(api_type: :azure)
+		return "azure", "", true, false
+	}
 	if lcAzureRe.MatchString(w) { // LangChain JS: new ChatOpenAI({ azureOpenAIApiKey, ... })
 		return "azure", "", true, false
 	}
@@ -4441,6 +4452,9 @@ func literalsAt(s string) (lits []string, at []int) {
 				lit += s[m[g]:m[g+1]]
 			}
 		}
+		if len(lit) < 2 {
+			continue
+		}
 		lits, at = append(lits, lit), append(at, m[0])
 	}
 	return lits, at
@@ -4490,7 +4504,7 @@ func classifyModel(lit string) (Finding, bool) {
 			}
 			return model, true
 		}
-		if id := routePrefix[pre]; id != "" && (bare || (pre == "accounts" && strings.HasPrefix(rest, "fireworks/models/")) || (pre != "accounts" && looksRouted(rest)) || (pre == "typesafe-ai" && jevRe.MatchString(rest))) {
+		if id := routePrefix[pre]; id != "" && (bare || (pre == "accounts" && strings.HasPrefix(rest, "fireworks/models/")) || (pre != "accounts" && looksRouted(rest)) || (pre == "typesafe-ai" && jevRe.MatchString(rest)) || pre == "openrouter" && makerModel(rest)) {
 			model.Provider = id
 			return model, true
 		}
@@ -4503,6 +4517,13 @@ func classifyModel(lit string) (Finding, bool) {
 		return model, true
 	}
 	return Finding{}, false
+}
+
+// makerModel: "openai/gpt-5", what follows "openrouter/" in a model id.
+func makerModel(s string) bool {
+	pre, rest, ok := strings.Cut(s, "/")
+	_, bare := classifyBare(rest)
+	return ok && vendorPrefixes[pre] && (bare || looksRouted(rest))
 }
 
 // looksRouted: what follows a router prefix must look like a model id: no

@@ -4,6 +4,14 @@ All notable changes to Diasso Scan, called ai-inventory before v0.4.0. Versions 
 
 ## Unreleased
 
+## v0.5.20 (2026-12-27)
+
+- A model name after an empty or one-letter string on the same line is read, as in `new Agent({ name: "a", model: "openai/gpt-5" })`. It was skipped before.
+- Mastra model names that start with `openrouter/` give an OpenRouter row.
+- `OpenAI::Client.new(api_type: :azure)` in Ruby is Azure OpenAI.
+- A client pointed at `oai.helicone.ai` or `anthropic.helicone.ai` lists OpenAI or Anthropic next to Helicone, because Helicone passes the prompt on to them.
+- Upstage is in the vendor table, so a client pointed at `api.upstage.ai` gives an Upstage row. (#97) @MeHalogen added this in #98. Thank you.
+
 ## v0.5.19 (2026-12-27)
 
 v0.5.18 fixed OpenAI models on Bedrock being reported as OpenAI. We then wrote 131 small projects where one vendor's SDK sends to another vendor, and about 20 of them still got the wrong name. Those are fixed here. Rules are at version 25, so a diff against an older baseline prints a rules note.
