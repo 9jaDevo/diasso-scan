@@ -1169,6 +1169,13 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 			lines[i] = stripComment(l, true)
 		}
 	}
+	// bind: the lines the import rules read names from. A Python import written
+	// over several lines is one line there; every other rule reads lines, so a
+	// finding keeps the line its text is on.
+	bind := lines
+	if kind == "py" {
+		bind = joinPyImports(lines)
+	}
 	// A host can be "sent" (a request or client config) only in code and
 	// config, never in JSON data (translations, fixtures) or a locale dir.
 	jsonFile := kind == "config" && strings.HasSuffix(strings.ToLower(rel), ".json")
@@ -1188,11 +1195,13 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 	section, inDeps := "", false // pyproject.toml: only dependency tables/arrays count
 	calls := 0
 	var sdk map[string]string // names this file imports from a vendor SDK
-	var sdkCall, sdkDeco, sdkFactory *regexp.Regexp
+	var sdkCall, sdkDeco, sdkFactory, sdkRef *regexp.Regexp
+	var carrierAs map[string]string // alias -> the OpenAI / Anthropic client class it names (OpenAI as _VertexOpenAI)
+	var carrierAsRe *regexp.Regexp
 	liteFile, aiSDKFile, aiFile := false, false, false // imports litellm / crewai / dspy; the "ai" package; an AI-named module
 	bifrostFile := false                               // Go: imports Bifrost's provider constants (bench run 9 X16)
 	piFile := false                                    // JS: imports the pi-ai LLM library (young hunt 1219 #2)
-	agentsFile := kind == "py" && agentsPyFile(lines)  // uses the OpenAI Agents SDK
+	agentsFile := kind == "py" && agentsPyFile(bind)   // uses the OpenAI Agents SDK
 	rbLLMFile := kind == "rb" && rbLLMFileRe.MatchString(strings.Join(lines, "\n"))
 	var rsUses map[string]bool
 	if kind == "rs" {
@@ -1227,12 +1236,13 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 	var own map[string]bool        // class names this file imports from the repo's own code
 	var params map[string][]string // positional parameters of the callees this file defines
 	if code {
-		own = ownNames(rel, kind, lines)
+		own = ownNames(rel, kind, bind)
 		params = paramNames(kind, lines)
 		for _, c := range wrapClasses(kind, lines) {
 			out = append(out, Finding{File: rel, Kind: "wrap-class", Match: c}) // read by resolve; never output
 		}
-		sdk = sdkNames(kind, lines)
+		sdk = sdkNames(kind, bind)
+		carrierAs, carrierAsRe = carrierAliases(kind, bind, sdk)
 		if len(sdk) > 0 {
 			var alt []string
 			for n := range sdk {
@@ -1244,6 +1254,9 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 			// A factory returns or stores the vendor class to build the client
 			// later (kotaemon _get_lc_class: "return ChatAnthropic").
 			sdkFactory = regexp.MustCompile(`^\s*(?:return\s+|[\w.]+\s*(?::\s*[^=]+)?=\s*)(` + strings.Join(alt, "|") + `)\s*$`)
+			if kind == "py" {
+				sdkRef = regexp.MustCompile(`(?:^\s*|[(,]\s*)(` + strings.Join(alt, "|") + `)((?:\.\w+)*\.a?(?:call|create))\s*[,)]`)
+			}
 		}
 	}
 	if kind == "config" { // Spring AI / LangChain4j credential properties (springAuto)
@@ -1351,7 +1364,7 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 					if id == "" && m[1] != "" {
 						// from google import genai: the vendor module is one level down
 						// from the namespace the line names.
-						for _, name := range importedNames(line) {
+						for _, name := range importedNames(bind[i]) {
 							if sid := pySubmodule(mod, name); sid != "" {
 								add(&out, f("import", sid, mod+"."+name))
 								break
@@ -1359,11 +1372,11 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 						}
 						continue
 					}
-					if id = awsSageMaker(id, mod, importedNames(line)...); id != "" {
+					if id = awsSageMaker(id, mod, importedNames(bind[i])...); id != "" {
 						add(&out, f("import", id, mod))
 						if byID[id].Kind == "framework" {
 							// from llama_index.llms import Replicate -> Replicate
-							for _, cls := range importedNames(line) {
+							for _, cls := range importedNames(bind[i]) {
 								if cid := classProvider(cls); cid != "" {
 									add(&out, f("import", cid, mod+"."+cls))
 								}
@@ -1809,8 +1822,15 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 		// points them elsewhere: a known host is that vendor, any other host or a
 		// base URL from config is an unlisted endpoint.
 		if code {
-			for _, loc := range carrierCtorRe.FindAllStringSubmatchIndex(carrierCtorRe.in(line, low), -1) {
-				name := line[loc[2]:loc[3]]
+			locs := carrierCtorRe.FindAllStringSubmatchIndex(carrierCtorRe.in(line, low), -1)
+			if carrierAsRe != nil {
+				locs = append(locs, carrierAsRe.FindAllStringSubmatchIndex(line, -1)...)
+			}
+			for _, loc := range locs {
+				name, shown := line[loc[2]:loc[3]], ""
+				if o := carrierAs[name]; o != "" { // judged as the class it names, shown as written
+					name, shown = o, name
+				}
 				if own[name] || strings.HasSuffix(name, "Provider") && sdk[name] == "" || fnDeclRe.MatchString(line[:loc[0]]) || inText(line[:loc[0]]) {
 					continue // import OpenAI from './models/openai', function OpenAI(props): the app's own class or function
 				}
@@ -1844,10 +1864,16 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 					v := carrierCall(f, name, "", "", false)
 					v.Match += " (endpoint may be overridden by config)"
 					v.Flags, v.byok = []string{"endpoint-override"}, byok
+					if shown != "" {
+						v.Match = shown + strings.TrimPrefix(v.Match, name)
+					}
 					add(&out, v)
 				}
 				v := carrierCall(f, name, host, port, set)
 				v.byok = byok
+				if shown != "" {
+					v.Match = shown + strings.TrimPrefix(v.Match, name)
+				}
 				add(&out, v)
 			}
 			if m := javaClientRe.FindStringSubmatch(javaClientRe.in(line, low)); m != nil {
@@ -1891,19 +1917,46 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 
 		// Generic SDK call shapes never run on import lines: an import of
 		// llama_index.vector_stores is not a call to a vendor's vector store.
-		if !code || pyImportRe.MatchString(pyImportRe.in(line, low)) || jsImportRe.MatchString(jsImportRe.in(line, low)) || goImportRe.MatchString(goImportRe.in(line, low)) {
+		// (An inline dynamic import with a call on its module is a call line.)
+		if !code || pyImportRe.MatchString(pyImportRe.in(line, low)) || jsImportRe.MatchString(jsImportRe.in(line, low)) && !(kind == "js" && jsInlineDynRe.MatchString(line)) || goImportRe.MatchString(goImportRe.in(line, low)) {
 			continue
 		}
 		// A call on a name imported from a vendor SDK (google("gemini-2.5-pro"),
 		// cohere.Client(), @traceable) is a call to that SDK. Constructors that
 		// may point elsewhere are left to carrierCtorRe / vendorCalls.
+		var hits [][]int // each call on an SDK name, as sdkCall's match indices
+		var hitID []string
 		if sdkCall != nil {
 			for _, m := range sdkCall.FindAllStringSubmatchIndex(line, -1) {
+				hits, hitID = append(hits, m), append(hitID, sdk[line[m[2]:m[3]]])
+			}
+		}
+		if kind == "js" && strings.Contains(line, "import(") {
+			// (await import("@ai-sdk/xai")).createXai(s): a call on the module of
+			// an inline dynamic import (void's provider table).
+			for _, m := range jsInlineDynRe.FindAllStringSubmatchIndex(line, -1) {
+				if id := npmIndex[npmPkg(line[m[2]:m[3]])]; id != "" && kindOf(id) != "framework" && (!agentSDK(line[m[2]:m[3]]) || contains(agentSDKSend, line[m[4]:m[5]])) {
+					hits, hitID = append(hits, []int{m[0], m[1], m[4], m[5], m[5], m[5]}), append(hitID, id)
+				}
+			}
+		}
+		{
+			for h, m := range hits {
 				chain := line[m[2]:m[5]]
 				last := chain[strings.LastIndexByte(chain, '.')+1:]
-				id := sdk[line[m[2]:m[3]]]
+				id := hitID[h]
 				w := window(lines, i, m[1]-1)
-				if redirectCtor[last] || vseen[id] || strings.Contains(strings.Join(vmatch, " "), line[m[2]:m[3]]) || (id == "google-gemini" && vertexRedirRe.MatchString(w)) || strings.Contains(chain, ".tools.") ||
+				// A Google client switched to Vertex AI by an argument that is too
+				// plain a name to count anywhere else (Haystack api="vertex",
+				// LangChain JS platformType: "gcp").
+				if id == "google-gemini" && vertexArgRe.MatchString(w) && !vseen["google-vertex"] && !inText(line[:m[0]]) {
+					vseen["google-vertex"] = true
+					v := f("vendor-call", "google-vertex", shorten(chain)+"() on Vertex AI")
+					v.carrier = "google-gemini"
+					add(&out, v)
+				}
+				// A tracing wrapper of a carrier class (new OpenAI({ posthog }) from @posthog/ai/openai) is that tracer's call too.
+				if (redirectCtor[last] || carrierAs[last] != "") && kindOf(id) != "observability" || vseen[id] || strings.Contains(strings.Join(vmatch, " "), line[m[2]:m[3]]) || (id == "google-gemini" && vertexRedirRe.MatchString(w)) || strings.Contains(chain, ".tools.") ||
 					errClassRe.MatchString(last) || configObject(line[m[2]:m[3]], chain) || localStore(id, w) || inText(line[:m[0]]) {
 					if localStore(id, w) && !envRefRe.MatchString(w) { // an env URI with a Lite default may be cloud
 						localIDs[id] = true
@@ -1930,6 +1983,23 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 				}
 				add(&out, v)
 			}
+		}
+		// An SDK request function handed to a wrapper that calls it:
+		// trace_sdk_call(provider, base_url, dashscope.Generation.call, model=...),
+		// asyncio.to_thread(dashscope.TextEmbedding.call, ...) (MoneyPrinterTurbo).
+		// ponytail: the last name must be call / create (or their async forms);
+		// other request verbs passed by reference stay unseen.
+		if sdkRef != nil {
+			for _, m := range sdkRef.FindAllStringSubmatchIndex(line, -1) {
+				// inspect.signature(sdk.X.create), getattr / isinstance / patch: the
+				// method is looked at, not run (opik's message adapter).
+				if id := sdk[line[m[2]:m[3]]]; !vseen[id] && !inText(line[:m[2]]) && !introspectRe.MatchString(line[:m[2]]) {
+					vseen[id] = true
+					add(&out, f("vendor-call", id, line[m[2]:m[5]]+" (passed as a callable)"))
+				}
+			}
+		}
+		if sdkCall != nil {
 			// The app's own class that subclasses a vendor SDK class (class
 			// GeminiChatModel(ChatGoogleGenerativeAI):) uses that vendor (bench run
 			// 7 W2). Not a carrier class (ChatOpenAI: its base URL decides), an SDK
@@ -1940,7 +2010,7 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 					root, _, _ := strings.Cut(b, ".")
 					last := b[strings.LastIndexByte(b, '.')+1:]
 					if id := sdk[root]; id != "" && !vseen[id] && identRe.MatchString(last) && last[0] >= 'A' && last[0] <= 'Z' &&
-						!redirectCtor[last] && !errClassRe.MatchString(last) && !strings.HasSuffix(last, "Warning") && last != "BaseModel" &&
+						!redirectCtor[last] && !errClassRe.MatchString(last) && !strings.HasSuffix(last, "Warning") && last != "BaseModel" && !sdkDataBaseRe.MatchString(last) &&
 						root != "types" && !strings.Contains(b, ".types.") {
 						vseen[id] = true
 						add(&out, f("vendor-call", id, "class "+m[1]+"("+b+")"))
@@ -1959,7 +2029,8 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 					add(&out, f("vendor-call", id, m[1]+" (factory passed to a builder)"))
 				}
 			}
-			if m := sdkFactory.FindStringSubmatch(line); m != nil && !vseen[sdk[m[1]]] && m[1][0] >= 'A' && m[1][0] <= 'Z' {
+			// A class name has a lower-case letter: "return OMIT" hands back a sentinel (pydantic-ai).
+			if m := sdkFactory.FindStringSubmatch(line); m != nil && !vseen[sdk[m[1]]] && m[1][0] >= 'A' && m[1][0] <= 'Z' && strings.ToUpper(m[1]) != m[1] {
 				vseen[sdk[m[1]]] = true
 				add(&out, f("vendor-call", sdk[m[1]], m[1]+" (class returned by a client factory)"))
 			}
@@ -1976,7 +2047,7 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 			if g.aiSDK && !isWordByte(line[loc[0]]) {
 				loc[0]++ // the character before an imported evaluate( is not part of the call
 			}
-			c := f("call", "", strings.TrimRight(strings.TrimLeft(line[loc[0]:loc[1]], "."), "( "))
+			c := f("call", "", strings.TrimRight(strings.TrimLeft(line[loc[0]:loc[1]], ".:"), "( "))
 			c.Purpose, c.cands, c.fileOnly, c.lite = g.purpose, g.cands, g.fileOnly, g.lite
 			if !g.lite && !g.aiSDK && g.cands != nil {
 				c.recv, c.traced = traceRecv(lines, line[:loc[0]], sdk, 0)
@@ -3119,6 +3190,41 @@ func blankDocstrings(raw []string) []string {
 	return out
 }
 
+// pyOpenImportRe: an import whose name list goes on over the next lines, in
+// parentheses that do not close on the line or behind a backslash.
+var pyOpenImportRe = regexp.MustCompile(`^\s*(?:from\s+[\w.]+\s+)?import(?:\s*\([^)]*|\s[^()]*\\\s*)$`)
+
+// joinPyImports puts a Python import written over several lines ("from x
+// import (\n    A,\n    B,\n)", what black and ruff produce for a long
+// import, or a backslash continuation) on its first line and blanks the
+// lines it took, so the import rules read its names as one line at the same
+// index. Returns a copy: lines (already comment-stripped) stay as they are.
+// ponytail: up to 50 lines an import, like joinJSImports.
+func joinPyImports(lines []string) []string {
+	lines = append([]string(nil), lines...)
+	for i := 0; i < len(lines); i++ {
+		if !pyOpenImportRe.MatchString(lines[i]) {
+			continue
+		}
+		paren := strings.Contains(lines[i], "(")
+		l := strings.TrimRight(lines[i], "\\ \t")
+		k := i
+		for end := i + 50; k+1 < len(lines) && k < end; {
+			k++
+			part := strings.TrimSpace(lines[k])
+			cont := strings.HasSuffix(part, "\\")
+			l += " " + strings.TrimSpace(strings.TrimSuffix(part, "\\"))
+			lines[k] = ""
+			if paren && strings.Contains(part, ")") || !paren && !cont {
+				break
+			}
+		}
+		lines[i] = l
+		i = k
+	}
+	return lines
+}
+
 // redirectCtor: constructors whose vendor depends on their arguments or that
 // point an SDK at another vendor; never anchored by sdkNames.
 var redirectCtor = map[string]bool{
@@ -3131,12 +3237,22 @@ var redirectCtor = map[string]bool{
 }
 
 var (
-	vertexRedirRe = regexp.MustCompile(`\bvertexai\s*[:=]\s*(?:True|true)\b|\bBackendVertexAI\b|\bvertexai_config\s*=|\bVertexAIConfig\(`)
+	// vertexArgRe: api="vertex" (Haystack's GoogleGenAIChatGenerator), platformType: "gcp" (LangChain JS ChatGoogle).
+	vertexArgRe   = regexp.MustCompile(`\bapi\s*=\s*["']vertex["']|\bplatformType:\s*["']gcp["']`)
+	vertexRedirRe = regexp.MustCompile(`\bvertexai\s*[:=]\s*(?:True|true)\b|\bapi\s*=\s*["']vertex["']|\bplatformType:\s*["']gcp["']|\bBackendVertexAI\b|\bvertexai_config\s*=|\bVertexAIConfig\(`)
 	jsImportSpec  = regexp.MustCompile(`^\s*import\s+(.+?)\s+from\s*["']([^"']+)["']`)
 	jsRequireSpec = regexp.MustCompile(`^\s*(?:const|let|var)\s+(.+?)\s*=\s*require\(\s*["']([^"']+)["']`)
-	jsDynSpec     = regexp.MustCompile(`^\s*(?:const|let|var)\s+(.+?)\s*=\s*await\s+.*?\bimport\(\s*["']([^"']+)["']\s*\)`)
+	jsDynSpec     = regexp.MustCompile(`^\s*(?:const|let|var)\s+(.+?)\s*=\s*(?:await|yield\*?)\s+.*?\bimport\(\s*["']([^"']+)["']\s*\)`) // yield*: Effect.promise(() => import("x")) (kilocode)
+	// jsDynMemberSpec: a lazily loaded module kept on the object, this.fal = await import("@fal-ai/client") (promptfoo).
+	jsDynMemberSpec = regexp.MustCompile(`^\s*this\.([A-Za-z_$][\w$]*)\s*=\s*await\s+import\(\s*["']([^"']+)["']\s*\)`)
+	// jsLoadSpec: names destructured from an awaited loader that is given the
+	// package name: ({ GoogleGenAI } = await loadOptionalPackage("@google/genai", ...)) (hyperframes).
+	jsLoadSpec = regexp.MustCompile(`^\s*(?:(?:const|let|var)\s+|\(\s*)\{([^}]*)\}\s*=\s*await\s+[\w.$]*(?:[lL]oad|[rR]equire|[iI]mport)[\w$]*\(\s*["']([^"']+)["']`)
+	// jsInlineDynRe: a call on the module of an inline dynamic import (group 1 the package, group 2 the function).
+	jsInlineDynRe = regexp.MustCompile(`\(\s*await\s+import\(\s*["']([^"']+)["']\s*\)\s*\)\.([A-Za-z_$][\w$]*)\(`)
 	goImportSpec  = regexp.MustCompile(`^\s*(?:import\s+)?(?:(\w+)\s+)?"([^"]+)"`)
 	identRe       = regexp.MustCompile(`^[A-Za-z_$][\w$]*$`)
+	sdkConstRe    = regexp.MustCompile(`^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$`) // UPPER_SNAKE with an underscore: a constant, never a class (AI, URL stay)
 	// apiURLRe: a URL that looks like an API (api / mcp host, or an /api,
 	// /mcp, /v1 path), not a docs or console page.
 	mcpPathRe  = regexp.MustCompile(`^/mcp(?:/|$)`)
@@ -3148,6 +3264,12 @@ var (
 	leadIdentRe = regexp.MustCompile(`^[A-Za-z_$][\w$]*`)
 	// errClassRe: an SDK exception built to raise or test (anthropic.BadRequestError(...)): no request.
 	errClassRe = regexp.MustCompile(`(?:Error|Exception)$`)
+	// sdkDataBaseRe: an SDK base class that is a data, event or callback type,
+	// not a client (ContentDeltaEvent, ResultCallback, AssistantEventHandler):
+	// a class that extends it is no call.
+	// ponytail: by the name's last word; a data type named otherwise still
+	// counts. Upgrade: a per-SDK list of client classes.
+	sdkDataBaseRe = regexp.MustCompile(`(?:Event|Delta|Chunk|Params?|Response|Request|Results?|Message|Content|Block|Part|Choice|Usage|Config|Options|Settings|Types?|Dict|Schema|Enum|Callback|Handler|Listener|Protocol|Mixin)$`)
 	// localStoreRe: an embedded vector store on local disk or in memory
 	// (QdrantClient(path=...), ":memory:", Milvus Lite's uri="....db"): no hosted service.
 	localStoreRe = regexp.MustCompile(`\bpath\s*=|:memory:|\.db["']`)
@@ -3257,6 +3379,9 @@ func joinJSImports(lines []string) []string {
 				i++
 				l += " " + strings.TrimSpace(lines[i])
 			}
+		} else if jsOpenAssignRe.MatchString(l) && i+1 < len(lines) { // const { createX } =\n require("x") as ...: the formatter's line break (n8n)
+			i++
+			l += " " + strings.TrimSpace(lines[i])
 		} else if jsOpenDynRe.MatchString(l) { // const sdk = await loadPeer(\n "x",\n () => import("x"),\n); (mem0-ts)
 			for end := i + 10; i+1 < len(lines) && i < end && !jsDynSpec.MatchString(l) && !strings.HasPrefix(strings.TrimSpace(lines[i]), ")"); {
 				i++
@@ -3272,9 +3397,11 @@ func joinJSImports(lines []string) []string {
 var aiEvaluateRe = regexp.MustCompile(`^\s*import\s+(?:\w+\s*,\s*)?\{[^}]*\bexperimental_evaluate(?:\s+as\s+([\w$]+))?\s*[,}].*?\bfrom\s*["']ai["']`)
 
 var (
+	jsOpenAssignRe = regexp.MustCompile(`^\s*(?:const|let|var)\s+[^=]+=\s*$`)
 	jsOpenImportRe = regexp.MustCompile(`^\s*import\s+(?:\w+\s*,\s*)?\{[^}]*$`)
 	jsOpenDynRe    = regexp.MustCompile(`^\s*(?:const|let|var)\s+[^=]+=\s*await\s+(?:import|[\w.$]*(?:[lL]oad|[rR]equire|[iI]mport)[\w$]*)\(\s*$`) // await import( / loadPeer( / requireOptional(
-	sdkHelperRe    = regexp.MustCompile(`_tool$|Context$`)
+	introspectRe   = regexp.MustCompile(`\b(?:signature|getfullargspec|getattr|hasattr|isinstance|issubclass|callable|iscoroutinefunction|wraps|patch(?:\.object)?)\(\s*$`)
+	sdkHelperRe    = regexp.MustCompile(`_tool$|Context$|Http[A-Za-z]*Client$`) // tool decorators, call contexts, the SDK's HTTP client helper (DefaultAsyncHttpxClient)
 )
 
 // pySubmodule resolves a vendor module imported one level down from the
@@ -3327,13 +3454,41 @@ func configObject(name, chain string) bool {
 	return configSegments[rest]
 }
 
+// agentSDK: the Claude Agent SDK (pip claude-agent-sdk, npm
+// @anthropic-ai/claude-agent-sdk) runs Claude Code as a subprocess. Only
+// query() and ClaudeSDKClient send a prompt; tool(), createSdkMcpServer(),
+// HookMatcher, ClaudeAgentOptions, getSessionMessages(), forkSession() and
+// resolveSettings() build definitions or read local files
+// (code.claude.com/docs/en/agent-sdk/typescript, /python; AutoGPT, t3code).
+// ponytail: startup() / prewarm() hand back a warm process whose own query()
+// sends later; that handle is not followed.
+func agentSDK(spec string) bool {
+	return spec == "claude_agent_sdk" || strings.HasPrefix(spec, "claude_agent_sdk.") || npmPkg(spec) == "@anthropic-ai/claude-agent-sdk"
+}
+
+var agentSDKSend = []string{"query", "ClaudeSDKClient"}
+
 func sdkNames(kind string, lines []string) map[string]string {
 	out := map[string]string{}
-	bind := func(name, id string) {
+	// bindNS: a namespace of the Agent SDK binds only its sending members.
+	bindNS := func(spec, name, id string) bool {
+		if !agentSDK(spec) {
+			return false
+		}
+		for _, f := range agentSDKSend {
+			out[name+"."+f] = id
+		}
+		return true
+	}
+	bind := func(orig, name, id string) {
 		// _create_usage_metadata: an SDK's private helper, not a client (report-50).
 		// A tool-definition decorator or a call-context object (beta_async_tool,
-		// BetaToolsetCallContext) makes no request (Skyvern, #44).
-		if identRe.MatchString(name) && !strings.HasPrefix(name, "_") && !sdkHelperRe.MatchString(name) && id != "" && kindOf(id) != "framework" {
+		// BetaToolsetCallContext) makes no request (Skyvern, #44). Private is
+		// what the SDK calls it, not the app's alias: "TavilyClient as
+		// _TavilyClient" is the client (deepagents).
+		// An exported constant (HUMAN_PROMPT, CHROMIUM_FULL_VERSION) is a value: a
+		// string method on it is no request.
+		if identRe.MatchString(name) && !strings.HasPrefix(orig, "_") && !sdkHelperRe.MatchString(orig) && !sdkHelperRe.MatchString(name) && !sdkConstRe.MatchString(orig) && id != "" && kindOf(id) != "framework" {
 			out[name] = id
 		}
 	}
@@ -3350,7 +3505,7 @@ func sdkNames(kind string, lines []string) map[string]string {
 			if m[1] != "" { // from mod import a, b as c
 				ns := m[1]
 				id := longestPrefix(pyIndex, ns, '.')
-				if id != "" && (strings.Contains(ns, ".types") || strings.Contains(ns, ".tools") || strings.Contains(ns, "._")) { // anthropic.tools.computer, anthropic._utils: helpers (#44)
+				if id != "" && (strings.Contains(ns, ".types") || strings.Contains(ns, ".tools") && !strings.HasPrefix(ns, "llama_index.tools.") || strings.Contains(ns, "._")) { // anthropic.tools.computer, anthropic._utils: helpers (#44)
 					continue
 				}
 				_, rest, _ := strings.Cut(line, " import ")
@@ -3369,7 +3524,10 @@ func sdkNames(kind string, lines []string) map[string]string {
 					if kindOf(cid) == "framework" {
 						cid = classProvider(fs[0])
 					}
-					bind(fs[len(fs)-1], cid)
+					if agentSDK(ns) && !contains(agentSDKSend, fs[0]) {
+						continue
+					}
+					bind(fs[0], fs[len(fs)-1], cid)
 				}
 				continue
 			}
@@ -3379,7 +3537,10 @@ func sdkNames(kind string, lines []string) map[string]string {
 				if len(fs) == 0 || (len(fs) == 1 && strings.Contains(fs[0], ".")) {
 					continue // "import google.cloud" binds "google": not the vendor
 				}
-				bind(fs[len(fs)-1], longestPrefix(pyIndex, fs[0], '.'))
+				if bindNS(fs[0], fs[len(fs)-1], longestPrefix(pyIndex, fs[0], '.')) {
+					continue
+				}
+				bind(fs[0][strings.LastIndexByte(fs[0], '.')+1:], fs[len(fs)-1], longestPrefix(pyIndex, fs[0], '.'))
 			}
 		case "js":
 			m := jsImportSpec.FindStringSubmatch(line)
@@ -3389,21 +3550,55 @@ func sdkNames(kind string, lines []string) map[string]string {
 			if m == nil { // lazy load: const sdk = await import("x") or await loadPeer("x", () => import("x")) (bench S1)
 				m = jsDynSpec.FindStringSubmatch(line)
 			}
-			if m == nil || strings.HasPrefix(m[1], "type ") {
+			if m == nil {
+				if mm := jsDynMemberSpec.FindStringSubmatch(line); mm != nil {
+					if id := npmIndex[npmPkg(mm[2])]; id != "" && kindOf(id) != "framework" && !bindNS(mm[2], "this."+mm[1], id) {
+						out["this."+mm[1]] = id
+					}
+				} else if ml := jsLoadSpec.FindStringSubmatch(line); ml != nil {
+					// Only a class or a factory (GoogleGenAI, createX): a loader of
+					// settings or secrets binds nothing.
+					for _, part := range strings.Split(ml[1], ",") {
+						fs := strings.Fields(strings.ReplaceAll(part, ":", " as "))
+						if len(fs) > 0 && (fs[0][0] >= 'A' && fs[0][0] <= 'Z' || strings.HasPrefix(fs[0], "create")) && !agentSDK(ml[2]) {
+							bind(fs[0], fs[len(fs)-1], npmIndex[npmPkg(ml[2])])
+						}
+					}
+				}
+				continue
+			}
+			if strings.HasPrefix(m[1], "type ") {
 				continue
 			}
 			id := npmIndex[npmPkg(m[2])]
-			spec := strings.NewReplacer("{", ",", "}", ",", "* as ", "").Replace(m[1])
-			for _, part := range strings.Split(spec, ",") {
-				fs := strings.Fields(strings.ReplaceAll(part, ":", " as ")) // require destructuring a: b
-				if len(fs) == 0 || fs[0] == "type" {
-					continue
+			// Before the brace: a default, namespace or require import, named by
+			// the app alone (const _Groq = require("groq-sdk")); inside: the SDK's names.
+			own, named, _ := strings.Cut(m[1], "{")
+			for k, group := range []string{own, named} {
+				for _, part := range strings.Split(strings.NewReplacer("}", ",", "* as ", "").Replace(group), ",") {
+					fs := strings.Fields(strings.ReplaceAll(part, ":", " as ")) // require destructuring a: b
+					if len(fs) == 0 || fs[0] == "type" {
+						continue
+					}
+					if npmPkg(m[2]) == "ai" && (fs[0] == "gateway" || fs[0] == "createGateway") {
+						bind(fs[0], fs[len(fs)-1], "vercel-ai-gateway") // the AI SDK's own gateway provider
+						continue
+					}
+					// LlamaIndex.TS: the factories and the embedding class of @llamaindex/openai
+					// (its OpenAI class is a carrier: the constructor rule places it).
+					if npmPkg(m[2]) == "@llamaindex/openai" && (fs[0] == "openai" || fs[0] == "openaiResponses" || fs[0] == "OpenAIEmbedding") {
+						bind(fs[0], fs[len(fs)-1], "openai")
+						continue
+					}
+					orig := fs[0]
+					if k == 0 {
+						orig = ""
+					}
+					if k == 0 && identRe.MatchString(fs[len(fs)-1]) && bindNS(m[2], fs[len(fs)-1], id) || agentSDK(m[2]) && !contains(agentSDKSend, orig) {
+						continue
+					}
+					bind(orig, fs[len(fs)-1], id)
 				}
-				if npmPkg(m[2]) == "ai" && (fs[0] == "gateway" || fs[0] == "createGateway") {
-					bind(fs[len(fs)-1], "vercel-ai-gateway") // the AI SDK's own gateway provider
-					continue
-				}
-				bind(fs[len(fs)-1], id)
 			}
 		case "go":
 			m := goImportSpec.FindStringSubmatch(line)
@@ -3418,16 +3613,53 @@ func sdkNames(kind string, lines []string) map[string]string {
 				if strings.HasPrefix(name, "v") && len(segs) > 1 && strings.Trim(name[1:], "0123456789") == "" {
 					name = segs[len(segs)-2]
 				}
-				name = strings.TrimSuffix(strings.TrimSuffix(strings.TrimPrefix(name, "go-"), "-go"), "-sdk")
+				name = strings.TrimPrefix(name, "go-")
+				for _, suf := range []string{"-go", "-golang", "-sdk", "-go"} { // anthropic-sdk-go, serpapi-golang, assemblyai-go-sdk
+					name = strings.TrimSuffix(name, suf)
+				}
 			}
 			if name == "option" || name == "param" || name == "shared" || name == "packages" {
 				continue
 			}
-			bind(name, id)
+			bind(name, name, id)
 		}
 	}
 	return out
 }
+
+// carrierAliases: OpenAI / Anthropic client classes imported under another
+// name ("from openai import OpenAI as _VertexOpenAI", import { OpenAI as
+// LLMClient }). The alias is the same carrier, so its base URL decides the
+// vendor (carrierCtorRe path), not the SDK it came from. Only an alias that
+// sdkNames bound to a vendor SDK counts.
+func carrierAliases(kind string, lines []string, sdk map[string]string) (map[string]string, *regexp.Regexp) {
+	if kind != "py" && kind != "js" {
+		return nil, nil
+	}
+	if kind == "js" {
+		lines = joinJSImports(lines)
+	}
+	as := map[string]string{}
+	var alt []string
+	for _, l := range lines {
+		if !strings.Contains(l, " as ") || !strings.Contains(l, "import") {
+			continue
+		}
+		for _, m := range importAsRe.FindAllStringSubmatch(l, -1) {
+			if c := carrierCtorRe.FindStringSubmatch(m[1] + "("); c != nil && c[0] == m[1]+"(" && m[1] != m[2] && sdk[m[2]] != "" && as[m[2]] == "" {
+				as[m[2]] = m[1]
+				alt = append(alt, regexp.QuoteMeta(m[2]))
+			}
+		}
+	}
+	if len(alt) == 0 {
+		return nil, nil
+	}
+	sort.Strings(alt)
+	return as, regexp.MustCompile(`\b(?:new\s+)?(` + strings.Join(alt, "|") + `)\(`)
+}
+
+var importAsRe = regexp.MustCompile(`\b([A-Za-z_$][\w$]*)\s+as\s+([A-Za-z_$][\w$]*)`)
 
 // stripComment drops a trailing comment outside string literals: '#' after
 // whitespace (hash=true: Python, YAML, TOML, requirements) or '//' not after
@@ -3621,10 +3853,11 @@ var (
 	// the official OpenAI / Anthropic Java SDKs; group 2: a LangChain4j model
 	// class (OpenAiChatModel, VertexAiGeminiChatModel, BedrockChatModel);
 	// group 3: a LangChain4j embedding store or web search engine (#62).
-	javaClientRe   = hinted(`\b(?:(OpenAI|Anthropic)OkHttpClient(?:Async)?\.(?:builder|fromEnv)|([A-Z]\w*?)(?:Streaming)?(?:Chat|Embedding|Language|Image|Scoring|Moderation)Model\.builder|([A-Z]\w*?)(?:EmbeddingStore|WebSearchEngine)\.builder)\(`)
-	lc4jImportRe   = regexp.MustCompile(`^\s*import\s+dev\.langchain4j\.`)
-	baseURLCallRe  = regexp.MustCompile(`\.baseUrl\(`)
-	lc4jVendorName = map[string]string{"VertexAiGemini": "google-vertex", "GoogleAiGemini": "google-gemini", "VoyageAi": "voyage", "ZhipuAi": "zhipu", "Qwen": "dashscope", "QianFan": "baidu-qianfan", "GitHubModels": "github-models", "WorkersAi": "cloudflare-ai", "Watsonx": "ibm-watsonx"}
+	javaClientRe     = hinted(`\b(?:(OpenAI|Anthropic)OkHttpClient(?:Async)?\.(?:builder|fromEnv)|([A-Z]\w*?)(?:Streaming)?(?:Chat|Embedding|Language|Image|Scoring|Moderation)Model\.builder|([A-Z]\w*?)(?:EmbeddingStore|WebSearchEngine)\.builder)\(`)
+	lc4jImportRe     = regexp.MustCompile(`^\s*import\s+dev\.langchain4j\.`)
+	springAIImportRe = regexp.MustCompile(`^\s*import\s+org\.springframework\.ai\.`)
+	baseURLCallRe    = regexp.MustCompile(`\.baseUrl\(`)
+	lc4jVendorName   = map[string]string{"VertexAiGemini": "google-vertex", "GoogleAiGemini": "google-gemini", "VoyageAi": "voyage", "ZhipuAi": "zhipu", "Qwen": "dashscope", "QianFan": "baidu-qianfan", "GitHubModels": "github-models", "WorkersAi": "cloudflare-ai", "Watsonx": "ibm-watsonx"}
 	// lc4jStoreName: only stores and search engines that are always a hosted
 	// service. Qdrant, Milvus, Chroma and the like can run on your own host and
 	// count through their cloud host names instead.
@@ -3641,11 +3874,12 @@ var (
 func javaClient(f func(kind, prov, match string) Finding, m []string, lines []string, i int) (Finding, bool) {
 	id := strings.ToLower(m[1])
 	if m[2] != "" || m[3] != "" {
-		lc4j := false
+		lc4j, spring := false, false
 		for _, l := range lines {
 			lc4j = lc4j || lc4jImportRe.MatchString(l)
+			spring = spring || springAIImportRe.MatchString(l)
 		}
-		if !lc4j {
+		if !lc4j && !spring {
 			return Finding{}, false
 		}
 		if m[3] != "" {
@@ -3656,6 +3890,14 @@ func javaClient(f func(kind, prov, match string) Finding, m []string, lines []st
 			id = classVendor(m[2])
 		}
 		if id == "" {
+			return Finding{}, false
+		}
+		// Spring AI's builders carry the same class names
+		// (VertexAiGeminiChatModel.builder(), Chat2DB). Its OpenAI and Anthropic
+		// models take the base URL on another builder (OpenAiApi.builder()
+		// .baseUrl(...)), so this one does not say where the data goes: those two
+		// are left to the endpoint rules.
+		if !lc4j && (m[3] != "" || id == "openai" || id == "anthropic") {
 			return Finding{}, false
 		}
 	}
@@ -3887,7 +4129,8 @@ var pathVendors = []struct {
 }{
 	{regexp.MustCompile(`(?i)^(?:www\.)?googleapis\.com/customsearch/`), "google-pse"},
 	{regexp.MustCompile(`(?i)^api\.cloudflare\.com/client/v4/accounts/[^/]+/ai/`), "cloudflare-ai"},
-	{regexp.MustCompile(`(?i)^[a-z0-9*.-]+\.snowflakecomputing\.com/api/v2/cortex/`), "snowflake-cortex"},
+	{regexp.MustCompile(`(?i)^[a-z0-9*.-]+\.snowflakecomputing\.com/api/v2/cortex(?:/|$)`), "snowflake-cortex"}, // no slash: the base URL Snowflake gives for the Anthropic SDK
+	{regexp.MustCompile(`(?i)^api\.(?:[a-z0-9]+\.)?(?:datadoghq\.(?:com|eu)|ddog-gov\.com)/api/intake/llm-obs/`), "datadog-llmobs"},
 	{regexp.MustCompile(`(?i)^api\.github\.com/copilot_internal/`), "github-copilot"},
 	{regexp.MustCompile(`(?i)^opencode\.ai/(?:zen|inference)(?:/|$)`), "opencode-zen"}, // inference/go: OpenCode Go, same vendor and key (#43)
 }

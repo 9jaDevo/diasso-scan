@@ -26,6 +26,11 @@ var (
 	// rsOpenAIRe: async-openai's client; its base URL comes from with_api_base.
 	rsOpenAIRe  = regexp.MustCompile(`\bClient::(?:new|with_config)\(`)
 	rsAPIBaseRe = regexp.MustCompile(`with_api_base\(\s*`)
+	// rsAliasRe: a crate imported under another name (use aws_sdk_bedrockruntime as bedrock;).
+	rsAliasRe = regexp.MustCompile(`^\s*(?:pub(?:\([^)]*\))?\s+)?use\s+(\w+)\s+as\s+(\w+)\s*;`)
+	// rsAwsCtorRe: an AWS SDK client built through such an alias
+	// (bedrock::Client::new(&config)); the full crate path is in the provider's Calls.
+	rsAwsCtorRe = regexp.MustCompile(`\b(\w+)::Client::(?:new|from_conf)\(`)
 )
 
 // rigProv: rig's provider modules.
@@ -89,6 +94,9 @@ func rustFindings(line string, lines []string, i int, uses map[string]bool, f fu
 	if m := rsRigRe.FindStringSubmatch(line); m != nil && uses["rig"] && rigProv[m[1]] != "" {
 		out = append(out, f("vendor-call", rigProv[m[1]], m[0]+"() (rig)"))
 	}
+	if m := rsAwsCtorRe.FindStringSubmatch(line); m != nil && uses["bedrock as "+m[1]] {
+		out = append(out, f("vendor-call", "bedrock", m[0]+")"))
+	}
 	if loc := rsOpenAIRe.FindStringIndex(line); loc != nil && uses["async_openai"] {
 		host, set := "", false
 		w := window(lines, i, loc[1]-1)
@@ -103,12 +111,16 @@ func rustFindings(line string, lines []string, i int, uses map[string]bool, f fu
 	return out
 }
 
-// rustUses: the crates a Rust file imports (use x::..., or x::path in code).
+// rustUses: the crates a Rust file imports (use x::..., or x::path in code),
+// plus "bedrock as <alias>" for an aliased Bedrock crate.
 func rustUses(lines []string) map[string]bool {
 	u := map[string]bool{}
 	for _, l := range lines {
 		if m := rsUseRe.FindStringSubmatch(l); m != nil {
 			u[m[1]] = true
+		}
+		if m := rsAliasRe.FindStringSubmatch(l); m != nil && crateID(m[1]) == "bedrock" {
+			u["bedrock as "+m[2]] = true
 		}
 		for _, c := range []string{"rig", "async_openai"} {
 			if strings.Contains(l, c+"::") {
