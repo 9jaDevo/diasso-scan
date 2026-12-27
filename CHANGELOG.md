@@ -4,6 +4,26 @@ All notable changes to Diasso Scan, called ai-inventory before v0.4.0. Versions 
 
 ## Unreleased
 
+## v0.5.19 (2026-12-27)
+
+v0.5.18 fixed OpenAI models on Bedrock being reported as OpenAI. We then wrote 131 small projects where one vendor's SDK sends to another vendor, and about 20 of them still got the wrong name. Those are fixed here. Rules are at version 25, so a diff against an older baseline prints a rules note.
+
+```
+go install github.com/diasso-dev/diasso-scan@v0.5.19
+```
+
+- The Claude Agent SDK goes to Bedrock or Vertex AI when the repo sets `CLAUDE_CODE_USE_BEDROCK` or `CLAUDE_CODE_USE_VERTEX`. If the setting sits behind an `if`, or is commented out or 0, it stays Anthropic.
+- Gemini clients go to Vertex AI when the repo sets `GOOGLE_GENAI_USE_VERTEXAI`, and in Go with `genai.BackendVertexAI`.
+- The cloud clients in the Cohere, Mistral and AI21 SDKs (`cohere.BedrockClientV2`, `MistralAzure`, `AI21BedrockClient` and others) are reported as that cloud.
+- An OpenAI or Anthropic client with another address no longer adds the SDK's maker in these forms: `openai.api_base` and `openai.api_type`, `OpenAI(**config)`, `with_options(base_url=...)`, `AzureOpenAI` imported under another name, `option.WithBaseURL` and go-openai's `BaseURL` in Go, `with_api_base` and `AzureConfig` in Rust, the Azure fields of LangChain JS, `api_base` and `custom_llm_provider` in LiteLLM, and `spring.ai.openai.base-url`.
+- Kubernetes `name` / `value` pairs that set `OPENAI_BASE_URL` or one of the settings above are read.
+- In the AI SDK, a plain `"openai/gpt-5"` model string goes to Vercel AI Gateway, so that is the row you get.
+- C# (`ChatClient`, `OpenAIClient`), PHP (`OpenAI::client`, `OpenAI::factory`, the Laravel facade), Strands Agents, Google ADK, mem0, AutoGen, Semantic Kernel and Instructor clients are calls. Before, most were mentions or missing.
+- Weaviate is detected from the `@weaviate/node` package. (#81) @namanraii added this in #95. Thank you.
+- Parallel's Python SDK (`from parallel import Parallel`) is a call. Other modules named `parallel`, and joblib's `Parallel`, are left alone. (#90) @namanraii added this in #96. Thank you.
+- A Weaviate server on your own machine (`connect_to_local`, `connectToLocal`) is no longer a call to Weaviate.
+- Still not visible: an address set only on your server, and `ENV` lines in a Dockerfile.
+
 ## v0.5.18 (2026-12-27)
 
 A user calls OpenAI models on Amazon Bedrock with the OpenAI SDK, and the scan reported OpenAI. The data goes to AWS, under AWS's DPA and its own retention rules, so that row named the wrong subprocessor. This release fixes that report and the same mistake in the other SDKs and clouds. Rules are at version 24.

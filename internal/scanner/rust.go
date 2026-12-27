@@ -105,6 +105,22 @@ func rustFindings(line string, lines []string, i int, uses map[string]bool, f fu
 			if m := hostPortRe.FindStringSubmatch(argValue(w[l[1]:])); m != nil {
 				host = strings.ToLower(m[1])
 			}
+		} else if strings.Contains(line, "with_config") { // the config is built on another line of the file
+			var bases []string
+			for _, l := range lines {
+				if rsAzureRe.MatchString(l) {
+					bases = append(bases, "azure")
+				} else if b := rsAPIBaseRe.FindStringIndex(l); b != nil {
+					h := ""
+					if m := hostPortRe.FindStringSubmatch(argValue(l[b[1]:])); m != nil {
+						h = strings.ToLower(m[1])
+					}
+					bases = append(bases, h)
+				}
+			}
+			if len(bases) == 1 && bases[0] != "" {
+				host, set = bases[0], true
+			}
 		}
 		out = append(out, carrierCall(f, "async_openai::Client", host, "", set))
 	}

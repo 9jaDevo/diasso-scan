@@ -1199,7 +1199,11 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 	var sdkCall, sdkDeco, sdkFactory, sdkRef *regexp.Regexp
 	var carrierAs map[string]string // alias -> the OpenAI / Anthropic client class it names (OpenAI as _VertexOpenAI)
 	var carrierAsRe *regexp.Regexp
-	liteFile, aiSDKFile, aiFile := false, false, false   // imports litellm / crewai / dspy; the "ai" package; an AI-named module
+	var cloudAs map[string]string                      // alias -> cloud: AzureOpenAI as OpenAI
+	modBase := ""                                      // the legacy openai module's address, set in this file
+	liteFile, aiSDKFile, aiFile := false, false, false // imports litellm / crewai / dspy; the "ai" package; an AI-named module
+	agentSDKFile := false                              // imports the Claude Agent SDK
+	genaiFile := genaiEnvRe.MatchString(strings.Join(bind, "\n"))
 	bifrostFile := false                                 // Go: imports Bifrost's provider constants (bench run 9 X16)
 	piFile := false                                      // JS: imports the pi-ai LLM library (young hunt 1219 #2)
 	agentsFile := kind == "py" && agentsPyFile(bind)     // uses the OpenAI Agents SDK
@@ -1210,6 +1214,7 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 		rsUses = rustUses(lines)
 	}
 	for _, l := range lines {
+		agentSDKFile = agentSDKFile || strings.Contains(l, "claude_agent_sdk") || strings.Contains(l, "@anthropic-ai/claude-agent-sdk")
 		liteFile = liteFile || kind == "py" && liteImportRe.MatchString(liteImportRe.in(l, ""))
 		if kind == "js" {
 			for _, m := range jsImportRe.FindAllStringSubmatch(jsImportRe.in(l, ""), -1) {
@@ -1245,6 +1250,10 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 		}
 		sdk = sdkNames(kind, bind)
 		carrierAs, carrierAsRe = carrierAliases(kind, bind, sdk)
+		cloudAs = cloudAliases(kind, bind, sdk)
+		if kind == "py" && sdk["openai"] == "openai" {
+			modBase = moduleBase(lines)
+		}
 		if len(sdk) > 0 {
 			var alt []string
 			for n := range sdk {
@@ -1263,6 +1272,11 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 	}
 	if kind == "config" { // Spring AI / LangChain4j credential properties (springAuto)
 		for _, k := range springKeys(lines) {
+			if k.base != "" {
+				b := Finding{File: rel, Line: k.line + 1, Kind: "sdk-base", Provider: k.base, Match: "spring-" + k.id}
+				add(&out, b) // read by resolve; never output
+				continue
+			}
 			add(&out, Finding{File: rel, Line: k.line + 1, Kind: "config-key", Provider: k.id, Match: k.key})
 		}
 	}
@@ -1272,6 +1286,10 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 	// literals blanked; its literals hold no quote, so they are in the line.)
 	joined := strings.Join(lines, "\n")
 	jlow := foldLine(joined)
+	var libs libClients
+	if code {
+		libs = libClientsOf(rel, joined)
+	}
 	var fileVC []vendorCall
 	for _, vc := range vendorCalls {
 		if vc.hint.may(joined, jlow) {
@@ -1341,6 +1359,25 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 				}
 				add(&out, b)
 			}
+			if sw, to, ok := switchedOn(false, line, lines, i); ok {
+				add(&out, f("sdk-base", to, sw))
+			}
+			if pair := k8sEnv(lines, i); pair != "" {
+				if m := sdkBaseRe.FindStringSubmatch(pair); m != nil {
+					b := f("sdk-base", hostTarget(strings.ToLower(m[3]), m[4]), "openai")
+					if m[2] != "" {
+						b.Match = "anthropic"
+					}
+					add(&out, b)
+				}
+				if sw, to, ok := switchedOn(false, pair, nil, 0); ok {
+					add(&out, f("sdk-base", to, sw))
+				}
+			}
+		} else if sw, to, ok := switchedOn(true, line, lines, i); ok {
+			b := f("sdk-base", to, sw)
+			b.fileOnly = true
+			add(&out, b)
 		}
 		if kind == "env" { // names only: env values are never read into findings
 			name, _, _ := strings.Cut(line, "=")
@@ -1802,6 +1839,12 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 						continue // a stub client with a placeholder key (#45); with a base URL, W1 (sdkRedirect) decides
 					}
 					v.byok = keyPassedIn(w, lines)
+					if vc.id == "google-gemini" {
+						if vertexRedirRe.MatchString(w) {
+							continue // vertexai=True: read as Vertex AI
+						}
+						v.defEP = vc.id
+					}
 					if v.carrier == "" {
 						sdkRedirect(&v, w)
 					}
@@ -1848,7 +1891,14 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 				if own[name] || strings.HasSuffix(name, "Provider") && sdk[name] == "" || fnDeclRe.MatchString(line[:loc[0]]) || inText(line[:loc[0]]) {
 					continue // import OpenAI from './models/openai', function OpenAI(props): the app's own class or function
 				}
+				if id := cloudAs[line[loc[2]:loc[3]]]; id != "" {
+					continue // from openai import AzureOpenAI as OpenAI: read with the SDK calls below
+				}
 				w := window(lines, i, loc[1]-1)
+				if rest := line[loc[1]-1:]; strings.HasPrefix(rest, w) && strings.HasPrefix(rest[len(w):], ".with_options(") {
+					w += rest[len(w):] // OpenAI().with_options(base_url="..."): the copy is what sends
+				}
+				w = spreadArgs(w, lines)
 				if strings.Contains(line[loc[3]:loc[1]], "::") { // Ruby: OpenAI::Client.new(...) or without parentheses
 					name += "::Client.new"
 					if line[loc[1]-1] != '(' {
@@ -1908,6 +1958,12 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 				host, port, set, _ := baseURL("base_url=" + line[loc[1]:])
 				if set {
 					add(&out, carrierCall(f, "openai.base_url", host, port, set))
+				}
+			}
+			for _, v := range libs.find(line, lines, i, f) {
+				if !vseen[v.Provider] {
+					vseen[v.Provider] = true
+					add(&out, v)
 				}
 			}
 			if parallelFile {
@@ -1976,6 +2032,38 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 				if kind == "go" && (id == "openai" || id == "anthropic") && goHelperRe.MatchString(last) {
 					continue // openai.String(...), anthropic.NewUserMessage(...): a request value, no client
 				}
+				if kind == "go" && id == "google-gemini" && goGenaiHelperRe.MatchString(last) {
+					continue // genai.Text(...)
+				}
+				if id == "weaviate" && localConnRe.MatchString(last) {
+					localIDs[id] = true // weaviate.connectToLocal(): your own server
+					continue
+				}
+				to := cloudAs[line[m[2]:m[3]]]
+				if to == "" && multiCloudSDK[id] {
+					to = cloudClass(last)
+				}
+				if to == "" && multiCloudSDK[id] && !clientNameRe.MatchString(last) && cloudClientRe.MatchString(joined) {
+					continue // ChatMessage(...), client.WithAwsRegion(...) next to a cloud client: a value for it
+				}
+				if to != "" { // the SDK's own client class for a cloud
+					if !vseen[to] && !inText(line[:m[0]]) {
+						vseen[to] = true
+						v := f("vendor-call", to, shorten(chain)+"()")
+						v.carrier = id
+						add(&out, v)
+					}
+					continue
+				}
+				if id == "openai" && modBase != "" && strings.HasPrefix(chain, "openai.") && !redirectCtor[last] {
+					v := f("vendor-call", id, shorten(chain)+"()")
+					sdkRedirect(&v, modBase)
+					if !vseen[v.Provider] {
+						vseen[v.Provider] = true
+						add(&out, v)
+					}
+					continue
+				}
 				if (last == "AnthropicModel" || last == "AnthropicProvider" || strings.HasPrefix(last, "OpenAI")) && handedClient(w, lines) {
 					continue // Pydantic AI: the client or provider handed in says where it goes, and is read on its own line
 				}
@@ -2022,6 +2110,23 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 					v.carrier = "anthropic"
 				}
 				v.byok = keyPassedIn(w, lines)
+				if agentSDKFile && id == "anthropic" && (last == "query" || last == "ClaudeSDKClient") {
+					v.defEP = claudeCode
+				}
+				if id == "google-gemini" && genaiFile {
+					v.defEP = id
+				}
+				if kind == "go" && (id == "openai" || id == "anthropic") && v.Provider == id {
+					opts := w
+					if strings.Contains(w, "...") {
+						opts = strings.Join(lines, "\n")
+					}
+					if b := goBase(opts, last, line[:m[0]], lines); b != "" {
+						sdkRedirect(&v, b)
+						v.defEP = ""
+						vseen[v.Provider] = true
+					}
+				}
 				sdkRedirect(&v, w)
 				// AI SDK: openai("gpt-...") is a Responses API call from @ai-sdk/openai 2.x
 				// on (resolve checks the version), openai.responses(...) always. OpenAI
@@ -2136,6 +2241,13 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 					break
 				}
 			}
+			if g.aiSDK && gatewayModelRe.MatchString(w) && !vseen["vercel-ai-gateway"] {
+				// A plain "provider/model" string goes to Vercel's AI Gateway (AI SDK 5
+				// on), not to the maker. ponytail: an app that sets its own global
+				// default provider is not seen.
+				vseen["vercel-ai-gateway"] = true
+				add(&out, f("vendor-call", "vercel-ai-gateway", c.Match+"() with a \"provider/model\" string"))
+			}
 			if m := modelProviderRe.FindStringSubmatch(w); m != nil && c.cands == nil && lcPrefix[m[1]] != "" {
 				c.cands, c.named = []string{lcPrefix[m[1]]}, true
 			}
@@ -2147,7 +2259,20 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 			if m := rbProviderRe.FindStringSubmatch(w); kind == "rb" && m != nil && c.cands == nil && rubyLLMProv[m[1]] != "" {
 				c.cands, c.named, c.routed = []string{rubyLLMProv[m[1]]}, true, false // RubyLLM.chat(provider: :openrouter)
 			}
-			if g.lite { // the call's own model id names the vendor: "anthropic/claude-...", "gpt-4o"
+			liteTo := ""
+			if g.lite {
+				if m := liteProviderRe.FindStringSubmatch(w); m != nil {
+					liteTo = litePrefix[m[1]]
+				}
+				// api_base="https://...": LiteLLM sends there, whatever maker the
+				// model id names (openai/ is its route to any compatible server).
+				if host, port, set, _ := baseURL(w); set && host != "" && host != "azure" && host != "bedrock" && liteTo == "" {
+					liteTo = hostTarget(host, port)
+				}
+			}
+			if liteTo != "" {
+				c.cands, c.named, c.routed = []string{liteTo}, true, false
+			} else if g.lite { // the call's own model id names the vendor: "anthropic/claude-...", "gpt-4o"
 				for _, lit := range literals(w) {
 					if id := liteVendor(lit); id != "" {
 						c.Model, c.cands, c.named, c.routed = lit, []string{id}, true, false
@@ -3310,7 +3435,10 @@ var redirectCtor = map[string]bool{
 
 var (
 	// vertexArgRe: api="vertex" (Haystack's GoogleGenAIChatGenerator), platformType: "gcp" (LangChain JS ChatGoogle).
-	vertexArgRe   = regexp.MustCompile(`\bapi\s*=\s*["']vertex["']|\bplatformType:\s*["']gcp["']`)
+	lcAzureRe = regexp.MustCompile(`\bazureOpenAI(?:ApiKey|ApiInstanceName|ApiDeploymentName|Endpoint|BasePath|ADTokenProvider)\s*[:,}]`)
+	// genaiEnvRe: the Google SDKs that read GOOGLE_GENAI_USE_VERTEXAI.
+	genaiEnvRe    = regexp.MustCompile(`\bfrom\s+google\s+import\s+genai\b|\bgoogle\.genai\b|@google/genai\b|google\.golang\.org/genai\b|\blangchain_google_genai\b`)
+	vertexArgRe   = regexp.MustCompile(`\bBackendVertexAI\b|\bapi\s*=\s*["']vertex["']|\bplatformType:\s*["']gcp["']`)
 	vertexRedirRe = regexp.MustCompile(`\bvertexai\s*[:=]\s*(?:True|true)\b|\bapi\s*=\s*["']vertex["']|\bplatformType:\s*["']gcp["']|\bBackendVertexAI\b|\bvertexai_config\s*=|\bVertexAIConfig\(`)
 	jsImportSpec  = regexp.MustCompile(`^\s*import\s+(.+?)\s+from\s*["']([^"']+)["']`)
 	jsRequireSpec = regexp.MustCompile(`^\s*(?:const|let|var)\s+(.+?)\s*=\s*require\(\s*["']([^"']+)["']`)
@@ -3345,6 +3473,7 @@ var (
 	// localStoreRe: an embedded vector store on local disk or in memory
 	// (QdrantClient(path=...), ":memory:", Milvus Lite's uri="....db"): no hosted service.
 	localStoreRe = regexp.MustCompile(`\bpath\s*=|:memory:|\.db["']`)
+	localConnRe  = regexp.MustCompile(`^connect_?[tT]o_?(?:[lL]ocal|[eE]mbedded)$|^use_async_with_(?:local|embedded)$`)
 	ownPyFromRe  = regexp.MustCompile(`^\s*from\s+(\.*[\w.]*)\s+import\s+(.*)$`)
 	ownJSSpecRe  = regexp.MustCompile(`^(?:\.{1,2}/|[@~#]/|src/)`)
 )
@@ -3825,6 +3954,9 @@ func baseURL(w string) (host, port string, set, optional bool) {
 			return "azure", "", true, false
 		}
 		return "bedrock", "", true, false
+	}
+	if lcAzureRe.MatchString(w) { // LangChain JS: new ChatOpenAI({ azureOpenAIApiKey, ... })
+		return "azure", "", true, false
 	}
 	loc := baseArgRe.FindStringIndex(w)
 	if loc == nil {
@@ -4530,16 +4662,20 @@ func scrub(all []Finding, secrets map[string]bool) []Finding {
 func placeDefaults(all []Finding) []Finding {
 	type key struct{ file, sdk string }
 	onBedrock, own := map[key]bool{}, map[key]bool{} // file "" = the repo's product code
-	base := map[string]string{}                      // sdk -> target, "*" = several
+	base := map[key]string{}                         // file ("" = the repo's config), sdk -> target, "*" = several
 	bedrockClient := false
 	kept := all[:0]
 	for _, f := range all {
 		switch {
 		case f.Kind == "sdk-base":
-			if t := base[f.Match]; !f.Dev && (t == "" || t == f.Provider) {
-				base[f.Match] = f.Provider
-			} else if !f.Dev {
-				base[f.Match] = "*"
+			k := key{"", f.Match}
+			if f.fileOnly { // set in code: only for the clients of that file
+				k.file = f.File
+			}
+			if t := base[k]; (!f.Dev || f.fileOnly) && (t == "" || t == f.Provider) {
+				base[k] = f.Provider
+			} else if !f.Dev || f.fileOnly {
+				base[k] = "*"
 			}
 			continue // internal
 		case f.Kind == "model" && !f.text:
@@ -4570,7 +4706,25 @@ func placeDefaults(all []Finding) []Finding {
 		}
 		file, repo := key{f.File, sdk}, key{"", sdk}
 		to, why := "", "with a Bedrock model id"
-		switch t := base[sdk]; {
+		t := base[key{f.File, sdk}]
+		if t == "" {
+			t = base[key{"", sdk}]
+		}
+		if sdk == claudeCode || sdk == "google-gemini" || strings.HasPrefix(sdk, "spring-") {
+			maker := strings.TrimPrefix(sdk, "spring-")
+			if sdk == claudeCode {
+				maker = "anthropic"
+				if t == "" {
+					t = base[key{"", maker}] // ANTHROPIC_BASE_URL
+				}
+			}
+			if p := byID[t]; p != nil && p.Kind == "llm" && t != maker && f.Provider == maker {
+				f.Provider, f.carrier, f.Match = t, maker, f.Match+", moved there by the repo's config"
+				moved[key{f.File, maker}] = t
+			}
+			continue
+		}
+		switch {
 		case own[file]:
 			if p := byID[t]; p != nil && p.Kind == "llm" && t != "bedrock" {
 				to = t
@@ -4593,8 +4747,8 @@ func placeDefaults(all []Finding) []Finding {
 		moved[file] = to
 	}
 	for i := range all { // functions that hand out that client (calls in other files)
-		if f := &all[i]; f.Kind == "client-factory" && (f.recv == "openai" || f.recv == "anthropic" || f.recv == configEndpoint) {
-			for _, sdk := range []string{"openai", "anthropic"} {
+		if f := &all[i]; f.Kind == "client-factory" && (f.recv == "openai" || f.recv == "anthropic" || f.recv == "google-gemini" || f.recv == configEndpoint) {
+			for _, sdk := range []string{"openai", "anthropic", "google-gemini"} {
 				if to := moved[key{f.File, sdk}]; to != "" && (f.recv == sdk || f.recv == configEndpoint) {
 					f.recv = to
 				}

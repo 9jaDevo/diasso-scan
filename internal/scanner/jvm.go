@@ -84,6 +84,7 @@ func jvmNames(raw []string) []string {
 type springKey struct {
 	line    int
 	id, key string
+	base    string // a base-url key: the vendor its literal host belongs to
 }
 
 var (
@@ -115,7 +116,12 @@ func springKeys(raw []string) (out []springKey) {
 		full := strings.ToLower(strings.Join(p, "."))
 		if k := springKeyRe.FindStringSubmatch(full); k != nil {
 			if id := jvmProvider(k[1]); id != "" {
-				out = append(out, springKey{i, id, full})
+				out = append(out, springKey{i, id, full, ""})
+			}
+		}
+		if k := springBaseRe.FindStringSubmatch(full); k != nil {
+			if h := hostPortRe.FindStringSubmatch(argValue(l[len(m[0]):])); h != nil {
+				out = append(out, springKey{i, k[1], full, hostTarget(strings.ToLower(h[1]), h[2])})
 			}
 		}
 	}
@@ -136,6 +142,7 @@ func springAuto(all []Finding) []Finding {
 	for i, f := range all {
 		if f.Kind == "config-key" && !f.Dev && !f.tmpl && starter[f.Provider] != "" {
 			all[i].Kind, all[i].Match = "vendor-call", f.Match+" with "+starter[f.Provider]+" (Spring auto-configured client)"
+			all[i].defEP = "spring-" + f.Provider
 		}
 	}
 	return all

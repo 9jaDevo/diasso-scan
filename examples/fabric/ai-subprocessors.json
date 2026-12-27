@@ -10,8 +10,8 @@
   "truncated": [
     "scripts/pattern_descriptions/pattern_extracts.json: skipped, data file larger than 256 KB"
   ],
-  "tool_version": "v0.5.18",
-  "rules_version": 24,
+  "tool_version": "v0.5.19",
+  "rules_version": 25,
   "providers": [
     {
       "id": "aimlapi",
@@ -331,11 +331,10 @@
         "internal/plugins/ai/azureaigateway/backend_vertex_ai.go",
         "internal/plugins/ai/gemini/gemini.go",
         "internal/plugins/ai/geminicommon/geminicommon.go",
-        "internal/plugins/ai/vertexai/vertexai.go",
         "internal/server/configuration.go",
         "internal/server/provider_error.go"
       ],
-      "evidence_count": 18
+      "evidence_count": 17
     },
     {
       "id": "google-vertex",
@@ -365,7 +364,7 @@
         "internal/plugins/ai/vertexai/models.go",
         "internal/plugins/ai/vertexai/vertexai.go"
       ],
-      "evidence_count": 10
+      "evidence_count": 13
     },
     {
       "id": "groq",
@@ -4471,7 +4470,7 @@
     {
       "file": "internal/plugins/ai/vertexai/vertexai.go",
       "line": 21,
-      "provider": "google-gemini",
+      "provider": "google-vertex",
       "kind": "import",
       "match": "google.golang.org/genai"
     },
@@ -4521,6 +4520,20 @@
       "flags": [
         "streaming"
       ]
+    },
+    {
+      "file": "internal/plugins/ai/vertexai/vertexai.go",
+      "line": 253,
+      "provider": "google-vertex",
+      "kind": "vendor-call",
+      "match": "genai.NewClient() on Vertex AI"
+    },
+    {
+      "file": "internal/plugins/ai/vertexai/vertexai.go",
+      "line": 320,
+      "provider": "google-vertex",
+      "kind": "vendor-call",
+      "match": "genai.NewClient() on Vertex AI"
     },
     {
       "file": "internal/server/configuration.go",

@@ -31,9 +31,9 @@ type provider struct {
 // 6 = v0.3.3, 7 = v0.3.4, 8 = v0.4.1, 9 = v0.4.2, 10 = v0.5.1, 11 = v0.5.2,
 // 12 = v0.5.3, 13 = v0.5.4, 14 = v0.5.7, 15 = v0.5.8, 16 = v0.5.10, 17 = v0.5.11,
 // 18 = v0.5.12, 19 = v0.5.13, 20 = v0.5.14, 21 = v0.5.15, 22 = v0.5.16,
-// 23 = v0.5.17, 24 = v0.5.18
+// 23 = v0.5.17, 24 = v0.5.18, 25 = v0.5.19
 // (inventories before v0.2.0 carry no version).
-const RulesVersion = 24
+const RulesVersion = 25
 
 // ponytail: a static table, not a plugin system. Adding a vendor = one entry
 // here (+ a model family below if it has proprietary model ids).
@@ -46,12 +46,12 @@ var providers = []provider{
 		Hosts: []string{`(?:(eu|us)\.)?api\.openai\.com`}, Web: []string{`chat\.openai\.com`, `(?:gov\.)?chatgpt\.com`}, // constructors: carrierCtorRe (they may point elsewhere)
 		Calls: []string{skConnector("OpenAI")}}, // an endpoint argument moves it (skEndpointRe)
 	{ID: "azure-openai", Name: "Azure OpenAI / Azure AI Foundry", Kind: "llm",
-		Py:    []string{"azure.ai.inference", "azure.ai.openai", "azure.ai.projects", "azure.ai.agents", "llama_index.llms.azure_openai", "llama_index.embeddings.azure_openai", "llama_index.llms.azure_inference", "llama_index.embeddings.azure_inference", "langchain_azure_ai"},
-		NPM:   []string{"@azure/openai", "@ai-sdk/azure", "@azure-rest/ai-inference", "@azure/ai-projects", "@azure/ai-agents"},
+		Py:    []string{"azure.ai.inference", "azure.ai.openai", "azure.ai.projects", "azure.ai.agents", "llama_index.llms.azure_openai", "llama_index.embeddings.azure_openai", "llama_index.llms.azure_inference", "llama_index.embeddings.azure_inference", "langchain_azure_ai", "mistralai_azure", "mistralai.azure"},
+		NPM:   []string{"@azure/openai", "@ai-sdk/azure", "@azure-rest/ai-inference", "@azure/ai-projects", "@azure/ai-agents", "@mistralai/mistralai-azure"},
 		Go:    []string{"github.com/Azure/azure-sdk-for-go/sdk/ai/azopenai", "github.com/openai/openai-go/azure", "charm.land/fantasy/providers/azure"},
 		Env:   []string{"AZURE_OPENAI_API_KEY", "AZURE_OPENAI_ENDPOINT", "AZURE_OPENAI_DEPLOYMENT", "AZURE_OPENAI_DEPLOYMENT_NAME"},
 		Hosts: []string{`[a-z0-9-]+\.openai\.azure\.com`, `[a-z0-9-]+\.services\.ai\.azure\.com`, `[a-z0-9-]+\.cognitiveservices\.azure\.com`},
-		Calls: []string{`\b(?:Async)?AzureOpenAI\(`, `\bAzureChatOpenAI\(`, `\b(?:openai\.)?DefaultAzureConfig\(`, `\bAzureOpenAIEmbeddings\(`, `\bcreateAzure\(`, `\bAzureAI(?:Embeddings|ChatCompletions)Model\(`, skConnector("AzureOpenAI")}},
+		Calls: []string{`\b(?:Async)?AzureOpenAI\(`, `\bAzureChatOpenAI\(`, `\b(?:openai\.)?DefaultAzureConfig\(`, `\bAzureOpenAIEmbeddings\(`, `\bAzureOpenAIChatCompletionClient\(`, `\bAzure(?:Chat|Text)(?:Completion|Embedding)\(`, `\bnew AzureOpenAIClient\(`, `\bcreateAzure\(`, `\bAzureAI(?:Embeddings|ChatCompletions)Model\(`, skConnector("AzureOpenAI")}},
 	{ID: "anthropic", Name: "Anthropic", Kind: "llm",
 		Py: []string{"anthropic", "langchain_anthropic", "llama_index.llms.anthropic", "claude_agent_sdk"},
 		// claude_agent_sdk / @anthropic-ai/claude-agent-sdk: the Claude Agent SDK runs
@@ -69,8 +69,8 @@ var providers = []provider{
 		Hosts: []string{`generativelanguage\.googleapis\.com`},
 		Calls: []string{`\bChatGoogleGenerativeAI\(`, `\bGemini\.new\(`, skConnector("GoogleAI"), `\bnew GoogleAIBackend\(`}},
 	{ID: "google-vertex", Name: "Google Vertex AI", Kind: "llm",
-		Py:    []string{"vertexai", "google.cloud.aiplatform", "langchain_google_vertexai", "llama_index.llms.vertex"},
-		NPM:   []string{"@google-cloud/vertexai", "@google-cloud/aiplatform", "@langchain/google-vertexai", "@ai-sdk/google-vertex", "@google-cloud/agentplatform"},
+		Py:    []string{"vertexai", "google.cloud.aiplatform", "langchain_google_vertexai", "llama_index.llms.vertex", "mistralai_gcp", "mistralai.gcp"},
+		NPM:   []string{"@google-cloud/vertexai", "@google-cloud/aiplatform", "@langchain/google-vertexai", "@ai-sdk/google-vertex", "@google-cloud/agentplatform", "@mistralai/mistralai-gcp"},
 		Go:    []string{"cloud.google.com/go/vertexai", "cloud.google.com/go/aiplatform", "github.com/anthropics/anthropic-sdk-go/vertex"},
 		Env:   []string{"GOOGLE_GENAI_USE_VERTEXAI"},
 		Hosts: []string{`(?:([a-z]+-[a-z]+\d+)-)?aiplatform\.googleapis\.com`, `aiplatform\.(?:x0tmpl|([a-z]+))\.rep\.googleapis\.com`}, // the second: multi-region endpoints (us, eu)
@@ -839,7 +839,7 @@ var genericCalls = []genericCall{
 	gc(`\binit_chat_model\(|\binitChatModel\(|\binit_embeddings\(|\bai\.get_model\(`, "chat / text generation", nil, ""), // vendor from "provider:model" or model_provider=; ai.get_model: the AI SDK for Python
 	{re: regexp.MustCompile(`\bembed(?:Many)?\(\s*\{`), purpose: "embeddings", aiSDK: true},
 	lite(`(?:\blitellm\.|^|[^.\w])a?embedding\(`, "embeddings"),
-	lite(`(?:\blitellm\.|^|[^.\w])a?(?:completion|text_completion|responses)\(|\b(?:dspy\.)?LM\(|\bLLM\(|\b(?:Chat)?LiteLLM(?:ChatGenerator)?\(`, "chat / text generation"),
+	lite(`(?:\blitellm\.|^|[^.\w])a?(?:completion|text_completion|responses)\(|\b(?:dspy\.)?LM\(|\bLLM\(|\b(?:Chat)?LiteLLM(?:ChatGenerator)?\(|\bLitellmModel\(|\bLiteLlm\(|\binstructor\.from_provider\(`, "chat / text generation"),
 	// Generic store methods (upsert, query, similarity_search) exist on every
 	// vector store: the vendor's client must be imported or built in the same
 	// file (bench bug 2: a Qdrant or Chroma upsert is not Pinecone's).
@@ -954,7 +954,7 @@ func liteVendor(lit string) string {
 }
 
 // langchain_litellm, llama_index.llms.litellm and Haystack's litellm generator hand the same ids to LiteLLM.
-var liteImportRe = hinted(`^\s*(?:from|import)\s+(?:litellm|crewai|dspy|langchain_litellm|llama_index\.llms\.litellm|haystack_integrations\.components\.generators\.litellm)\b`)
+var liteImportRe = hinted(`^\s*(?:from|import)\s+(?:litellm|crewai|dspy|instructor|agents\.extensions\.models\.litellm_\w+|google\.adk\.models\.lite_llm|langchain_litellm|llama_index\.llms\.litellm|haystack_integrations\.components\.generators\.litellm)\b`)
 
 // Line-level patterns.
 var (
@@ -1067,7 +1067,7 @@ var (
 	// base URL. Group 1 is the constructor name.
 	// OpenAIProvider / AnthropicProvider: Pydantic AI's, only when imported from
 	// pydantic_ai (a repo's own OpenAIProvider class is common; #40).
-	carrierCtorRe = hinted(`\b(?:new\s+)?(?:Async)?(OpenAI|Anthropic|ChatOpenAI|OpenAIEmbeddings|ChatAnthropic|createOpenAI|createAnthropic|OpenAILike|createOpenAICompatible|OpenAIProvider|AnthropicProvider)(?:\(|::Client\.new\b\(?)`)
+	carrierCtorRe = hinted(`\b(?:new\s+)?(?:Async)?(OpenAI|Anthropic|ChatOpenAI|OpenAIEmbeddings|ChatAnthropic|createOpenAI|createAnthropic|OpenAILike|createOpenAICompatible|OpenAIProvider|AnthropicProvider|OpenAIChatCompletionClient|OpenAIChatCompletion)(?:\(|::Client\.new\b\(?)`)
 	// openaiModBaseRe: module-level redirect of the legacy openai client.
 	openaiModBaseRe = hinted(`\bopenai\.(?:api_base|base_url)\s*=\s*`)
 	modelProviderRe = hinted(`\bmodel_provider\s*=\s*["'](\w+)["']`)
