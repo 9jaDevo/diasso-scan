@@ -5,7 +5,7 @@
   "files_scanned": 5,
   "code_files_analysed": 3,
   "files_skipped_by_type": 0,
-  "rules_version": 23,
+  "rules_version": 24,
   "providers": [
     {
       "id": "azure-openai",
@@ -79,7 +79,7 @@
         "go.mod",
         "main.go"
       ],
-      "evidence_count": 6
+      "evidence_count": 4
     },
     {
       "id": "anthropic",
@@ -211,20 +211,6 @@
       "kind": "model",
       "match": "gpt-4.1",
       "model": "gpt-4.1"
-    },
-    {
-      "file": "main.go",
-      "line": 14,
-      "provider": "openai",
-      "kind": "vendor-call",
-      "match": "openai.Bool()"
-    },
-    {
-      "file": "main.go",
-      "line": 15,
-      "provider": "openai",
-      "kind": "vendor-call",
-      "match": "openai.UserMessage()"
     },
     {
       "file": "vertex.go",

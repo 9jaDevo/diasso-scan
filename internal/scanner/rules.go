@@ -31,9 +31,9 @@ type provider struct {
 // 6 = v0.3.3, 7 = v0.3.4, 8 = v0.4.1, 9 = v0.4.2, 10 = v0.5.1, 11 = v0.5.2,
 // 12 = v0.5.3, 13 = v0.5.4, 14 = v0.5.7, 15 = v0.5.8, 16 = v0.5.10, 17 = v0.5.11,
 // 18 = v0.5.12, 19 = v0.5.13, 20 = v0.5.14, 21 = v0.5.15, 22 = v0.5.16,
-// 23 = v0.5.17
+// 23 = v0.5.17, 24 = v0.5.18
 // (inventories before v0.2.0 carry no version).
-const RulesVersion = 23
+const RulesVersion = 24
 
 // ponytail: a static table, not a plugin system. Adding a vendor = one entry
 // here (+ a model family below if it has proprietary model ids).
@@ -71,18 +71,18 @@ var providers = []provider{
 	{ID: "google-vertex", Name: "Google Vertex AI", Kind: "llm",
 		Py:    []string{"vertexai", "google.cloud.aiplatform", "langchain_google_vertexai", "llama_index.llms.vertex"},
 		NPM:   []string{"@google-cloud/vertexai", "@google-cloud/aiplatform", "@langchain/google-vertexai", "@ai-sdk/google-vertex", "@google-cloud/agentplatform"},
-		Go:    []string{"cloud.google.com/go/vertexai", "cloud.google.com/go/aiplatform"},
+		Go:    []string{"cloud.google.com/go/vertexai", "cloud.google.com/go/aiplatform", "github.com/anthropics/anthropic-sdk-go/vertex"},
 		Env:   []string{"GOOGLE_GENAI_USE_VERTEXAI"},
 		Hosts: []string{`(?:([a-z]+-[a-z]+\d+)-)?aiplatform\.googleapis\.com`, `aiplatform\.(?:x0tmpl|([a-z]+))\.rep\.googleapis\.com`}, // the second: multi-region endpoints (us, eu)
-		Calls: []string{`\bvertexai\s*=\s*True\b`, `\bvertexai\s*:\s*true\b`, `\bChatVertexAI\(`, `\b(?:Async)?AnthropicVertex\(`, `\bcreateVertex\(`, `\bVertexAIConfig\(`, skConnector("VertexAI")}},
+		Calls: []string{`\bvertexai\s*=\s*True\b`, `\bvertexai\s*:\s*true\b`, `\bChatVertexAI\(`, `\b(?:Async)?AnthropicVertex\(`, `\bAnthropic::VertexClient\.new\b`, `\bcreateVertex\(`, `\bVertexAIConfig\(`, skConnector("VertexAI")}},
 	{ID: "bedrock", Name: "Amazon Bedrock", Kind: "llm",
-		Py:  []string{"langchain_aws", "llama_index.llms.bedrock", "llama_index.llms.bedrock_converse"},
+		Py:  []string{"langchain_aws", "llama_index.llms.bedrock", "llama_index.llms.bedrock_converse", "agno.models.aws", "strands.models.bedrock"},
 		NPM: []string{"@aws-sdk/client-bedrock-runtime", "@aws-sdk/client-bedrock-agent-runtime", "@ai-sdk/amazon-bedrock"},
-		Go:  []string{"github.com/aws/aws-sdk-go-v2/service/bedrockruntime", "github.com/aws/aws-sdk-go-v2/service/bedrockagentruntime", "github.com/aws/aws-sdk-go/service/bedrockruntime", "github.com/anthropics/anthropic-sdk-go/bedrock", "charm.land/fantasy/providers/bedrock"},
+		Go:  []string{"github.com/aws/aws-sdk-go-v2/service/bedrockruntime", "github.com/aws/aws-sdk-go-v2/service/bedrockagentruntime", "github.com/aws/aws-sdk-go/service/bedrockruntime", "github.com/anthropics/anthropic-sdk-go/bedrock", "github.com/openai/openai-go/bedrock", "charm.land/fantasy/providers/bedrock"},
 		Env: []string{"AWS_BEARER_TOKEN_BEDROCK"},
 		// x0tmpl: a templated region (`bedrock-runtime.${region}.amazonaws.com`).
 		Hosts: []string{`bedrock(?:-agent)?-runtime(?:-fips)?\.(?:([a-z]{2}(?:-[a-z]+)+-\d)|x0tmpl)\.amazonaws\.com`, `bedrock-mantle\.(?:([a-z]{2}(?:-[a-z]+)+-\d)|x0tmpl)\.api\.aws`},
-		Calls: []string{`\bclient\(\s*(?:service_name\s*=\s*)?["']bedrock(?:-runtime|-agent-runtime)?["']`, `\bChatBedrock(?:Converse)?\(`, `\bBedrockEmbeddings\(`, `\b(?:Async)?AnthropicBedrock\(`, `\bcreateAmazonBedrock\(`, `\bBedrockRuntimeClient(?:\(|\s*\{|\.fromEnvironment\b)`, `\bBedrock(?:Agent)?Runtime(?:Async)?Client\.(?:builder|create)\(`, `\bAws::Bedrock(?:Agent)?Runtime::Client\.new\b`, `\baws_sdk_bedrock(?:agent)?runtime::Client::(?:new|from_conf)\(`}},
+		Calls: []string{`\bclient\(\s*(?:service_name\s*=\s*)?["']bedrock(?:-runtime|-agent-runtime)?["']`, `\bChatBedrock(?:Converse)?\(`, `\bBedrockEmbeddings\(`, `\b(?:Async)?AnthropicBedrock(?:Mantle)?\(`, `\b(?:Async)?BedrockOpenAI\(`, `\bBedrockModel\(`, `\bAwsBedrock\(`, `\bAmazonBedrockModel\(`, `\bAnthropic::Bedrock(?:Mantle)?Client\.new\b`, `\bcreateAmazonBedrock\(`, `\bBedrockRuntimeClient(?:\(|\s*\{|\.fromEnvironment\b)`, `\bBedrock(?:Agent)?Runtime(?:Async)?Client\.(?:builder|create)\(`, `\bAws::Bedrock(?:Agent)?Runtime::Client\.new\b`, `\baws_sdk_bedrock(?:agent)?runtime::Client::(?:new|from_conf)\(`}},
 	{ID: "sagemaker", Name: "Amazon SageMaker AI endpoints", Kind: "llm", Py: []string{"sagemaker.serve", "sagemaker.predictor"},
 		NPM:   []string{"@aws-sdk/client-sagemaker-runtime"},
 		Go:    []string{"github.com/aws/aws-sdk-go-v2/service/sagemakerruntime", "github.com/aws/aws-sdk-go/service/sagemakerruntime"},
@@ -110,7 +110,7 @@ var providers = []provider{
 	{ID: "fireworks", Name: "Fireworks AI", Kind: "llm",
 		Py: []string{"fireworks", "langchain_fireworks"}, Pip: []string{"fireworks-ai"}, NPM: []string{"@ai-sdk/fireworks"},
 		Env: []string{"FIREWORKS_API_KEY"}, Hosts: []string{`api\.fireworks\.ai`}, Calls: []string{`\bChatFireworks\(`}},
-	{ID: "vercel-ai-gateway", Name: "Vercel AI Gateway", Kind: "llm", Py: []string{"llama_index.llms.vercel_ai_gateway"},
+	{ID: "vercel-ai-gateway", Name: "Vercel AI Gateway", Kind: "llm", Py: []string{"llama_index.llms.vercel_ai_gateway", "pydantic_ai.providers.vercel"},
 		// gateway( / createGateway( count only when imported from "ai" or
 		// @ai-sdk/gateway in the same file (sdkNames): "gateway" is a common name.
 		NPM: []string{"@ai-sdk/gateway"}, Go: []string{"charm.land/fantasy/providers/vercel"}, Env: []string{"AI_GATEWAY_API_KEY"}, Hosts: []string{`ai-gateway\.vercel\.sh`},
@@ -744,6 +744,17 @@ func init() {
 
 // longestPrefix returns the provider of the longest dotted/slashed prefix of
 // name in idx ("llama_index.llms.openai" beats "llama_index").
+// goVendor: the vendor of a Go import path. A major version inside the path
+// (openai-go/v3/bedrock) is not part of the table's names.
+func goVendor(p string) string {
+	if id := longestPrefix(goIndex, goMajorRe.ReplaceAllString(p, "$1"), '/'); id != "" {
+		return id
+	}
+	return longestPrefix(goIndex, p, '/')
+}
+
+var goMajorRe = regexp.MustCompile(`/v\d+(/|$)`)
+
 func longestPrefix(idx map[string]string, name string, sep byte) string {
 	best, id := -1, ""
 	for k, v := range idx {

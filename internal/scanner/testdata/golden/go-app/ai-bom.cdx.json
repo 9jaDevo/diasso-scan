@@ -2,7 +2,7 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
-  "serialNumber": "urn:uuid:84f0e02b-8b61-552e-b1d3-f5eb995c6aaf",
+  "serialNumber": "urn:uuid:1b0c4b15-06f7-5888-90c5-6b1a0214db6f",
   "version": 1,
   "metadata": {
     "timestamp": "1970-01-01T00:00:00Z",
@@ -28,7 +28,7 @@
     "properties": [
       {
         "name": "diasso:rules-version",
-        "value": "23"
+        "value": "24"
       }
     ]
   },
@@ -294,14 +294,6 @@
         {
           "name": "diasso:evidence",
           "value": "main.go:12 call: Chat.Completions.New"
-        },
-        {
-          "name": "diasso:evidence",
-          "value": "main.go:14 vendor-call: openai.Bool()"
-        },
-        {
-          "name": "diasso:evidence",
-          "value": "main.go:15 vendor-call: openai.UserMessage()"
         }
       ]
     },

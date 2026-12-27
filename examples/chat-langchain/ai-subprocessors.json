@@ -6,8 +6,8 @@
   "files_scanned": 120,
   "code_files_analysed": 111,
   "files_skipped_by_type": 28,
-  "tool_version": "v0.5.17",
-  "rules_version": 23,
+  "tool_version": "v0.5.18",
+  "rules_version": 24,
   "providers": [
     {
       "id": "anthropic",
@@ -152,6 +152,27 @@
       "evidence_count": 10
     },
     {
+      "id": "baseten",
+      "name": "Baseten",
+      "kind": "llm",
+      "subprocessor": false,
+      "tier": "mentioned",
+      "reason": "env template names, env var names only; no client call found in product code",
+      "purposes": [
+        "LLM API (purpose not determined from code)"
+      ],
+      "models": [],
+      "regions": [],
+      "endpoints": [],
+      "data_categories": [],
+      "flags": [],
+      "files": [
+        ".env.example",
+        ".github/workflows/deploy-production.yml"
+      ],
+      "evidence_count": 3
+    },
+    {
       "id": "langchain",
       "name": "LangChain",
       "kind": "framework",
@@ -207,6 +228,13 @@
     },
     {
       "file": ".env.example",
+      "line": 9,
+      "provider": "baseten",
+      "kind": "env",
+      "match": "BASETEN_API_KEY"
+    },
+    {
+      "file": ".env.example",
       "line": 13,
       "provider": "fireworks",
       "kind": "env",
@@ -248,6 +276,14 @@
       "provider": "anthropic",
       "kind": "env",
       "match": "ANTHROPIC_API_KEY",
+      "dev_only": true
+    },
+    {
+      "file": ".github/workflows/deploy-production.yml",
+      "line": 87,
+      "provider": "baseten",
+      "kind": "env",
+      "match": "BASETEN_API_KEY",
       "dev_only": true
     },
     {
@@ -312,6 +348,14 @@
       "provider": "anthropic",
       "kind": "env",
       "match": "ANTHROPIC_API_KEY",
+      "dev_only": true
+    },
+    {
+      "file": ".github/workflows/deploy-production.yml",
+      "line": 148,
+      "provider": "baseten",
+      "kind": "env",
+      "match": "BASETEN_API_KEY",
       "dev_only": true
     },
     {

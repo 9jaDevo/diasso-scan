@@ -4,6 +4,24 @@ All notable changes to Diasso Scan, called ai-inventory before v0.4.0. Versions 
 
 ## Unreleased
 
+## v0.5.18 (2026-12-27)
+
+A user calls OpenAI models on Amazon Bedrock with the OpenAI SDK, and the scan reported OpenAI. The data goes to AWS, under AWS's DPA and its own retention rules, so that row named the wrong subprocessor. This release fixes that report and the same mistake in the other SDKs and clouds. Rules are at version 24.
+
+```
+go install github.com/diasso-dev/diasso-scan@v0.5.18
+```
+
+- `OpenAI()` with no address in the code goes to Bedrock when the model id exists only there, like `openai.gpt-oss-120b` or `us.openai.gpt-5.6-sol`. The id can be in the same file or in a settings file. A plain `gpt-5.5` stays OpenAI.
+- If an env template, compose file or other config in the repo sets `OPENAI_BASE_URL` or `ANTHROPIC_BASE_URL` to one known vendor, a client that takes its address from there belongs to that vendor. Two different values, or a commented line, change nothing.
+- The OpenAI SDK's own Bedrock clients are read: `OpenAI(provider=bedrock(...))`, `BedrockOpenAI` and `AsyncBedrockOpenAI`. So is a base URL from a `BEDROCK_*` setting, and a client that gets `AWS_BEARER_TOKEN_BEDROCK` as its key.
+- `AnthropicBedrockMantle`, the newer Claude on Bedrock client, is Bedrock. It was reported as Anthropic.
+- The same for Go, Java and Ruby: `anthropic.NewClient(bedrock.With...)`, `vertex.With...` and `azure.With...`, `bedrock.NewMantleClient`, `BedrockBackend`, `BedrockMantleBackend` and `VertexBackend`, `Anthropic::BedrockClient`, `Anthropic::VertexClient` and `OpenAI::Providers.azure`. Go helpers such as `openai.String()` and `anthropic.NewUserMessage()` are no longer calls.
+- Pydantic AI models built with another vendor's provider class (`OpenAIChatModel(..., provider=DeepSeekProvider(...))`) no longer add OpenAI or Anthropic. `VercelProvider` is Vercel AI Gateway.
+- Bedrock model classes in Strands (`BedrockModel`), Agno (`AwsBedrock`) and smolagents (`AmazonBedrockModel`) are calls.
+- A base URL kept in a constant in the same file is followed, so it no longer adds an "endpoint set by configuration" row next to the real vendor.
+- `openai.gpt-oss-120b` sent to Oracle's OCI no longer adds a Bedrock mention.
+- Still not visible: a base URL that is set only on your server. If your code says `OpenAI()` with `gpt-5.5` and the address lives in a secret store, the scan can only say OpenAI.
 - xAI is detected from `@xai-official/sdk` too, the older name of `@grok/sdk` on npm. (#89) @Anshieee added this in #92. Thank you.
 - Baseten has its own row. An OpenAI client pointed at `inference.baseten.co` used to be reported as OpenAI. (#91) @Anshieee added this in #93. Thank you.
 - The `serpapi` and `turbopuffer` Ruby gems count, and `SerpApi::Client.new` and `Turbopuffer::Client.new` are calls. (#88) @Anshieee added this in #94. Thank you.

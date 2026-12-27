@@ -10,8 +10,8 @@
   "truncated": [
     "scripts/pattern_descriptions/pattern_extracts.json: skipped, data file larger than 256 KB"
   ],
-  "tool_version": "v0.5.17",
-  "rules_version": 23,
+  "tool_version": "v0.5.18",
+  "rules_version": 24,
   "providers": [
     {
       "id": "aimlapi",
@@ -147,7 +147,7 @@
         "internal/server/provider_error.go",
         "docs/examples/fact-checked-brief.yaml"
       ],
-      "evidence_count": 72
+      "evidence_count": 46
     },
     {
       "id": "atlascloud",
@@ -191,9 +191,11 @@
       "data_categories": [],
       "flags": [],
       "files": [
+        "internal/plugins/ai/azure/azure.go",
+        "internal/plugins/ai/azure_entra/azure_entra.go",
         "internal/plugins/ai/azureaigateway/backend_azure_openai.go"
       ],
-      "evidence_count": 6
+      "evidence_count": 16
     },
     {
       "id": "cerebras",
@@ -360,9 +362,10 @@
       "data_categories": [],
       "flags": [],
       "files": [
-        "internal/plugins/ai/vertexai/models.go"
+        "internal/plugins/ai/vertexai/models.go",
+        "internal/plugins/ai/vertexai/vertexai.go"
       ],
-      "evidence_count": 8
+      "evidence_count": 10
     },
     {
       "id": "groq",
@@ -535,8 +538,6 @@
       "files": [
         "go.mod",
         "internal/cli/listing.go",
-        "internal/plugins/ai/azure/azure.go",
-        "internal/plugins/ai/azure_entra/azure_entra.go",
         "internal/plugins/ai/codex/codex.go",
         "internal/plugins/ai/codex/errors.go",
         "internal/plugins/ai/codex/token.go",
@@ -550,7 +551,7 @@
         "internal/server/provider_error.go",
         "docs/notification-config.yaml"
       ],
-      "evidence_count": 108
+      "evidence_count": 74
     },
     {
       "id": "opencode-zen",
@@ -2356,20 +2357,6 @@
     },
     {
       "file": "internal/plugins/ai/anthropic/anthropic.go",
-      "line": 280,
-      "provider": "anthropic",
-      "kind": "vendor-call",
-      "match": "anthropic.NewThinkingConfigBetweenToolsParam()"
-    },
-    {
-      "file": "internal/plugins/ai/anthropic/anthropic.go",
-      "line": 285,
-      "provider": "anthropic",
-      "kind": "vendor-call",
-      "match": "anthropic.NewThinkingConfigDisabledParam()"
-    },
-    {
-      "file": "internal/plugins/ai/anthropic/anthropic.go",
       "line": 290,
       "provider": "anthropic",
       "kind": "vendor-call",
@@ -2420,20 +2407,6 @@
     },
     {
       "file": "internal/plugins/ai/anthropic/anthropic.go",
-      "line": 388,
-      "provider": "anthropic",
-      "kind": "vendor-call",
-      "match": "anthropic.NewCacheControlEphemeralParam()"
-    },
-    {
-      "file": "internal/plugins/ai/anthropic/anthropic.go",
-      "line": 393,
-      "provider": "anthropic",
-      "kind": "vendor-call",
-      "match": "anthropic.Opt()"
-    },
-    {
-      "file": "internal/plugins/ai/anthropic/anthropic.go",
       "line": 422,
       "provider": "anthropic",
       "kind": "call",
@@ -2449,170 +2422,72 @@
       "purpose": "chat / text generation"
     },
     {
-      "file": "internal/plugins/ai/anthropic/anthropic.go",
-      "line": 512,
-      "provider": "anthropic",
-      "kind": "vendor-call",
-      "match": "anthropic.NewAssistantMessage()"
-    },
-    {
-      "file": "internal/plugins/ai/anthropic/anthropic.go",
-      "line": 514,
-      "provider": "anthropic",
-      "kind": "vendor-call",
-      "match": "anthropic.NewUserMessage()"
-    },
-    {
-      "file": "internal/plugins/ai/anthropic/anthropic.go",
-      "line": 520,
-      "provider": "anthropic",
-      "kind": "vendor-call",
-      "match": "anthropic.NewUserMessage()"
-    },
-    {
-      "file": "internal/plugins/ai/anthropic/anthropic.go",
-      "line": 525,
-      "provider": "anthropic",
-      "kind": "vendor-call",
-      "match": "anthropic.NewUserMessage()"
-    },
-    {
-      "file": "internal/plugins/ai/anthropic/anthropic.go",
-      "line": 528,
-      "provider": "anthropic",
-      "kind": "vendor-call",
-      "match": "anthropic.NewAssistantMessage()"
-    },
-    {
-      "file": "internal/plugins/ai/anthropic/anthropic.go",
-      "line": 536,
-      "provider": "anthropic",
-      "kind": "vendor-call",
-      "match": "anthropic.NewUserMessage()"
-    },
-    {
-      "file": "internal/plugins/ai/anthropic/anthropic.go",
-      "line": 562,
-      "provider": "anthropic",
-      "kind": "vendor-call",
-      "match": "anthropic.NewTextBlock()"
-    },
-    {
-      "file": "internal/plugins/ai/anthropic/anthropic.go",
-      "line": 568,
-      "provider": "anthropic",
-      "kind": "vendor-call",
-      "match": "anthropic.NewTextBlock()"
-    },
-    {
-      "file": "internal/plugins/ai/anthropic/anthropic.go",
-      "line": 587,
-      "provider": "anthropic",
-      "kind": "vendor-call",
-      "match": "anthropic.NewTextBlock()"
-    },
-    {
-      "file": "internal/plugins/ai/anthropic/anthropic.go",
-      "line": 593,
-      "provider": "anthropic",
-      "kind": "vendor-call",
-      "match": "anthropic.NewTextBlock()"
-    },
-    {
-      "file": "internal/plugins/ai/anthropic/anthropic.go",
-      "line": 609,
-      "provider": "anthropic",
-      "kind": "vendor-call",
-      "match": "anthropic.NewDocumentBlock()"
-    },
-    {
-      "file": "internal/plugins/ai/anthropic/anthropic.go",
-      "line": 612,
-      "provider": "anthropic",
-      "kind": "vendor-call",
-      "match": "anthropic.NewImageBlockBase64()"
-    },
-    {
-      "file": "internal/plugins/ai/anthropic/anthropic.go",
-      "line": 618,
-      "provider": "anthropic",
-      "kind": "vendor-call",
-      "match": "anthropic.NewDocumentBlock()"
-    },
-    {
-      "file": "internal/plugins/ai/anthropic/anthropic.go",
-      "line": 620,
-      "provider": "anthropic",
-      "kind": "vendor-call",
-      "match": "anthropic.NewImageBlock()"
-    },
-    {
       "file": "internal/plugins/ai/azure/azure.go",
       "line": 12,
-      "provider": "openai",
+      "provider": "azure-openai",
       "kind": "import",
       "match": "github.com/openai/openai-go/v3"
     },
     {
       "file": "internal/plugins/ai/azure/azure.go",
       "line": 13,
-      "provider": "openai",
+      "provider": "azure-openai",
       "kind": "import",
       "match": "github.com/openai/openai-go/v3/azure"
     },
     {
       "file": "internal/plugins/ai/azure/azure.go",
       "line": 59,
-      "provider": "openai",
+      "provider": "azure-openai",
       "kind": "vendor-call",
       "match": "openaiapi.NewClient()"
     },
     {
       "file": "internal/plugins/ai/azure/azure.go",
       "line": 60,
-      "provider": "openai",
+      "provider": "azure-openai",
       "kind": "vendor-call",
       "match": "azure.WithEndpoint()"
     },
     {
       "file": "internal/plugins/ai/azure/azure.go",
       "line": 61,
-      "provider": "openai",
+      "provider": "azure-openai",
       "kind": "vendor-call",
       "match": "azure.WithAPIKey()"
     },
     {
       "file": "internal/plugins/ai/azure_entra/azure_entra.go",
       "line": 14,
-      "provider": "openai",
+      "provider": "azure-openai",
       "kind": "import",
       "match": "github.com/openai/openai-go/v3"
     },
     {
       "file": "internal/plugins/ai/azure_entra/azure_entra.go",
       "line": 15,
-      "provider": "openai",
+      "provider": "azure-openai",
       "kind": "import",
       "match": "github.com/openai/openai-go/v3/azure"
     },
     {
       "file": "internal/plugins/ai/azure_entra/azure_entra.go",
       "line": 64,
-      "provider": "openai",
+      "provider": "azure-openai",
       "kind": "vendor-call",
       "match": "openaiapi.NewClient()"
     },
     {
       "file": "internal/plugins/ai/azure_entra/azure_entra.go",
       "line": 65,
-      "provider": "openai",
+      "provider": "azure-openai",
       "kind": "vendor-call",
       "match": "azure.WithEndpoint()"
     },
     {
       "file": "internal/plugins/ai/azure_entra/azure_entra.go",
       "line": 66,
-      "provider": "openai",
+      "provider": "azure-openai",
       "kind": "vendor-call",
       "match": "azure.WithTokenCredential()"
     },
@@ -3046,20 +2921,6 @@
       "match": "constant.ResponseFailed()"
     },
     {
-      "file": "internal/plugins/ai/codex/codex.go",
-      "line": 385,
-      "provider": "openai",
-      "kind": "vendor-call",
-      "match": "openaiapi.String()"
-    },
-    {
-      "file": "internal/plugins/ai/codex/codex.go",
-      "line": 386,
-      "provider": "openai",
-      "kind": "vendor-call",
-      "match": "openaiapi.Bool()"
-    },
-    {
       "file": "internal/plugins/ai/codex/errors.go",
       "line": 12,
       "provider": "openai",
@@ -3230,13 +3091,6 @@
     },
     {
       "file": "internal/plugins/ai/openai/chat_completions.go",
-      "line": 39,
-      "provider": "openai",
-      "kind": "vendor-call",
-      "match": "openai.Bool()"
-    },
-    {
-      "file": "internal/plugins/ai/openai/chat_completions.go",
       "line": 41,
       "provider": "openai",
       "kind": "call",
@@ -3248,107 +3102,9 @@
     },
     {
       "file": "internal/plugins/ai/openai/chat_completions.go",
-      "line": 93,
-      "provider": "openai",
-      "kind": "vendor-call",
-      "match": "openai.Int()"
-    },
-    {
-      "file": "internal/plugins/ai/openai/chat_completions.go",
-      "line": 95,
-      "provider": "openai",
-      "kind": "vendor-call",
-      "match": "openai.Int()"
-    },
-    {
-      "file": "internal/plugins/ai/openai/chat_completions.go",
-      "line": 100,
-      "provider": "openai",
-      "kind": "vendor-call",
-      "match": "openai.Float()"
-    },
-    {
-      "file": "internal/plugins/ai/openai/chat_completions.go",
-      "line": 102,
-      "provider": "openai",
-      "kind": "vendor-call",
-      "match": "openai.Float()"
-    },
-    {
-      "file": "internal/plugins/ai/openai/chat_completions.go",
-      "line": 105,
-      "provider": "openai",
-      "kind": "vendor-call",
-      "match": "openai.Float()"
-    },
-    {
-      "file": "internal/plugins/ai/openai/chat_completions.go",
-      "line": 108,
-      "provider": "openai",
-      "kind": "vendor-call",
-      "match": "openai.Float()"
-    },
-    {
-      "file": "internal/plugins/ai/openai/chat_completions.go",
-      "line": 111,
-      "provider": "openai",
-      "kind": "vendor-call",
-      "match": "openai.Int()"
-    },
-    {
-      "file": "internal/plugins/ai/openai/chat_completions.go",
       "line": 125,
       "kind": "system-prompt",
       "match": "SystemMessage("
-    },
-    {
-      "file": "internal/plugins/ai/openai/chat_completions.go",
-      "line": 125,
-      "provider": "openai",
-      "kind": "vendor-call",
-      "match": "openai.SystemMessage()"
-    },
-    {
-      "file": "internal/plugins/ai/openai/chat_completions.go",
-      "line": 132,
-      "provider": "openai",
-      "kind": "vendor-call",
-      "match": "openai.TextContentPart()"
-    },
-    {
-      "file": "internal/plugins/ai/openai/chat_completions.go",
-      "line": 134,
-      "provider": "openai",
-      "kind": "vendor-call",
-      "match": "openai.ImageContentPart()"
-    },
-    {
-      "file": "internal/plugins/ai/openai/chat_completions.go",
-      "line": 137,
-      "provider": "openai",
-      "kind": "vendor-call",
-      "match": "openai.UserMessage()"
-    },
-    {
-      "file": "internal/plugins/ai/openai/chat_completions.go",
-      "line": 139,
-      "provider": "openai",
-      "kind": "vendor-call",
-      "match": "openai.UserMessage()"
-    },
-    {
-      "file": "internal/plugins/ai/openai/chat_completions.go",
-      "line": 141,
-      "provider": "openai",
-      "kind": "vendor-call",
-      "match": "openai.AssistantMessage()"
-    },
-    {
-      "file": "internal/plugins/ai/openai/chat_completions.go",
-      "line": 143,
-      "provider": "openai",
-      "kind": "vendor-call",
-      "match": "openai.UserMessage()"
     },
     {
       "file": "internal/plugins/ai/openai/openai.go",
@@ -3517,13 +3273,6 @@
     },
     {
       "file": "internal/plugins/ai/openai/openai.go",
-      "line": 372,
-      "provider": "openai",
-      "kind": "vendor-call",
-      "match": "openai.String()"
-    },
-    {
-      "file": "internal/plugins/ai/openai/openai.go",
       "line": 376,
       "provider": "openai",
       "kind": "vendor-call",
@@ -3531,38 +3280,10 @@
     },
     {
       "file": "internal/plugins/ai/openai/openai.go",
-      "line": 380,
-      "provider": "openai",
-      "kind": "vendor-call",
-      "match": "openai.String()"
-    },
-    {
-      "file": "internal/plugins/ai/openai/openai.go",
       "line": 389,
       "provider": "openai",
       "kind": "vendor-call",
       "match": "responses.ToolParamOfWebSearch()"
-    },
-    {
-      "file": "internal/plugins/ai/openai/openai.go",
-      "line": 405,
-      "provider": "openai",
-      "kind": "vendor-call",
-      "match": "openai.Int()"
-    },
-    {
-      "file": "internal/plugins/ai/openai/openai.go",
-      "line": 409,
-      "provider": "openai",
-      "kind": "vendor-call",
-      "match": "openai.Float()"
-    },
-    {
-      "file": "internal/plugins/ai/openai/openai.go",
-      "line": 411,
-      "provider": "openai",
-      "kind": "vendor-call",
-      "match": "openai.Float()"
     },
     {
       "file": "internal/plugins/ai/openai/openai.go",
@@ -3584,13 +3305,6 @@
       "provider": "openai",
       "kind": "vendor-call",
       "match": "responses.ResponseInputContentParamOfInputImage()"
-    },
-    {
-      "file": "internal/plugins/ai/openai/openai.go",
-      "line": 456,
-      "provider": "openai",
-      "kind": "vendor-call",
-      "match": "openai.String()"
     },
     {
       "file": "internal/plugins/ai/openai/openai.go",
@@ -4665,13 +4379,6 @@
     },
     {
       "file": "internal/plugins/ai/perplexity/perplexity.go",
-      "line": 73,
-      "provider": "openai",
-      "kind": "vendor-call",
-      "match": "openaisdk.Int()"
-    },
-    {
-      "file": "internal/plugins/ai/perplexity/perplexity.go",
       "line": 76,
       "provider": "openai",
       "kind": "vendor-call",
@@ -4757,7 +4464,7 @@
     {
       "file": "internal/plugins/ai/vertexai/vertexai.go",
       "line": 11,
-      "provider": "anthropic",
+      "provider": "google-vertex",
       "kind": "import",
       "match": "github.com/anthropics/anthropic-sdk-go/v2/vertex"
     },
@@ -4771,7 +4478,7 @@
     {
       "file": "internal/plugins/ai/vertexai/vertexai.go",
       "line": 75,
-      "provider": "anthropic",
+      "provider": "google-vertex",
       "kind": "vendor-call",
       "match": "vertex.WithGoogleAuth()"
     },
@@ -4814,48 +4521,6 @@
       "flags": [
         "streaming"
       ]
-    },
-    {
-      "file": "internal/plugins/ai/vertexai/vertexai.go",
-      "line": 403,
-      "provider": "anthropic",
-      "kind": "vendor-call",
-      "match": "anthropic.NewAssistantMessage()"
-    },
-    {
-      "file": "internal/plugins/ai/vertexai/vertexai.go",
-      "line": 405,
-      "provider": "anthropic",
-      "kind": "vendor-call",
-      "match": "anthropic.NewUserMessage()"
-    },
-    {
-      "file": "internal/plugins/ai/vertexai/vertexai.go",
-      "line": 409,
-      "provider": "anthropic",
-      "kind": "vendor-call",
-      "match": "anthropic.NewUserMessage()"
-    },
-    {
-      "file": "internal/plugins/ai/vertexai/vertexai.go",
-      "line": 413,
-      "provider": "anthropic",
-      "kind": "vendor-call",
-      "match": "anthropic.NewUserMessage()"
-    },
-    {
-      "file": "internal/plugins/ai/vertexai/vertexai.go",
-      "line": 416,
-      "provider": "anthropic",
-      "kind": "vendor-call",
-      "match": "anthropic.NewAssistantMessage()"
-    },
-    {
-      "file": "internal/plugins/ai/vertexai/vertexai.go",
-      "line": 424,
-      "provider": "anthropic",
-      "kind": "vendor-call",
-      "match": "anthropic.NewUserMessage()"
     },
     {
       "file": "internal/server/configuration.go",

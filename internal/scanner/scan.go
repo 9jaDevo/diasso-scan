@@ -68,6 +68,7 @@ type Finding struct {
 	envRead   bool     // env: code reads the variable (process.env.X, os.environ[...]), the server's own key
 	assign    string   // endpoint not yet sent: the name it is assigned to (sent if that name reaches a request)
 	aiSig     bool     // unlisted endpoint: an AI payload or path at its call site
+	defEP     string   // vendor-call: the SDK ("openai", "anthropic") of a client whose code names no address: the model id or the deployment's base URL says where it goes (resolve)
 	agentRun  bool     // vendor-call: an OpenAI Agents SDK run (dropped when the repo gives its agents another model provider)
 	factory   string   // call: its receiver came from this function, imported from the repo's own code (clientFor)
 	sdkResp   bool     // vendor-call: AI SDK openai("model") with no store setting in the file (Responses API from @ai-sdk/openai 2.x)
@@ -1331,6 +1332,15 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 			}
 			continue // seed rows in SQL are data, not evidence
 		}
+		if !code { // the vendor's id only, never the value
+			if m := sdkBaseRe.FindStringSubmatch(sdkBaseRe.in(line, low)); m != nil {
+				b := f("sdk-base", hostTarget(strings.ToLower(m[3]), m[4]), "openai") // read by resolve; never output
+				if m[2] != "" {
+					b.Match = "anthropic"
+				}
+				add(&out, b)
+			}
+		}
 		if kind == "env" { // names only: env values are never read into findings
 			name, _, _ := strings.Cut(line, "=")
 			for _, m := range envRe.FindAllString(name, -1) {
@@ -1393,7 +1403,7 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 			}
 		case "go":
 			if m := goImportRe.FindStringSubmatch(goImportRe.in(line, low)); m != nil {
-				if id := longestPrefix(goIndex, m[1], '/'); id != "" {
+				if id := goVendor(m[1]); id != "" {
 					add(&out, f("import", id, m[1]))
 				}
 			}
@@ -1474,7 +1484,7 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 			continue
 		case "gomod":
 			if m := goModRe.FindStringSubmatch(line); m != nil {
-				if id := longestPrefix(goIndex, m[1], '/'); id != "" {
+				if id := goVendor(m[1]); id != "" {
 					add(&out, f("dependency", id, m[1]))
 				}
 			}
@@ -1750,8 +1760,8 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 				continue
 			}
 			if loc := vc.re.FindStringIndex(line); loc != nil && !vseen[vc.id] {
-				if kind == "go" && (declRe.MatchString(line[:loc[0]]) || methodDeclRe.MatchString(line[:loc[0]])) || fnDeclRe.MatchString(line[:loc[0]]) {
-					continue // public record ElasticsearchVectorStore(...), function OpenAI(props) (Dub's SVG icon): the app declares its own type or function
+				if kind == "go" && (declRe.MatchString(line[:loc[0]]) || methodDeclRe.MatchString(line[:loc[0]])) || fnDeclRe.MatchString(line[:loc[0]]) || strings.HasSuffix(strings.TrimRight(line[:loc[0]], " "), "class") {
+					continue // class BedrockModel(models.Model), public record ElasticsearchVectorStore(...), function OpenAI(props) (Dub's SVG icon): the app declares its own type or function
 				}
 				m := line[loc[0]:loc[1]]
 				if (jsonFile || code && inText(line[:loc[0]])) && strings.HasSuffix(m, "(") {
@@ -1844,7 +1854,15 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 				if rest := line[loc[1]-1:]; strings.HasPrefix(rest, w) && toolsOnlyRe.MatchString(rest[len(w):]) {
 					continue // createAnthropic().tools.x(): a tool definition, no request
 				}
+				if strings.HasSuffix(name, "Provider") && handedClient(w, lines) {
+					continue // the client handed in is read on its own line
+				}
 				host, port, set, optional := baseURL(w)
+				if set && host == "" {
+					if c := constBase(w, lines); c != "" {
+						host, port, set, optional = baseURL(c)
+					}
+				}
 				if set && host == "" && !optional && ownBaseVarRe[strings.Contains(name, "Anthropic")].MatchString(w) {
 					optional = true // baseURL: config.OPENAI_BASE_URL: the vendor's own override setting, unset = the vendor (bench run 8 X2)
 				}
@@ -1891,7 +1909,7 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 			if agentsFile {
 				if m := agentsRunRe[kind].FindStringSubmatch(line); m != nil {
 					v := f("vendor-call", "openai", strings.Join(m[1:], "")+"() (OpenAI Agents SDK)")
-					v.agentRun = true
+					v.agentRun, v.defEP = true, "openai"
 					add(&out, v)
 				}
 				if m := agentsModelRe.FindString(line); m != "" {
@@ -1946,6 +1964,15 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 				last := chain[strings.LastIndexByte(chain, '.')+1:]
 				id := hitID[h]
 				w := window(lines, i, m[1]-1)
+				if kind == "go" && (id == "openai" || id == "anthropic") && goHelperRe.MatchString(last) {
+					continue // openai.String(...), anthropic.NewUserMessage(...): a request value, no client
+				}
+				if (last == "AnthropicModel" || last == "AnthropicProvider" || strings.HasPrefix(last, "OpenAI")) && handedClient(w, lines) {
+					continue // Pydantic AI: the client or provider handed in says where it goes, and is read on its own line
+				}
+				if id == "openai" && last == "bedrock" {
+					continue // openai/providers/bedrock: an argument of OpenAI(provider=...), read there (bedrockArgRe)
+				}
 				// A Google client switched to Vertex AI by an argument that is too
 				// plain a name to count anywhere else (Haystack api="vertex",
 				// LangChain JS platformType: "gcp").
@@ -1968,6 +1995,23 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 				}
 				vseen[id] = true
 				v := f("vendor-call", id, shorten(chain)+"()")
+				if kind == "go" && (id == "openai" || id == "anthropic") && last == "NewClient" {
+					v.defEP = id
+					opts := w
+					if strings.Contains(w, "...") { // NewClient(opts...), with opts filled above (fabric's Vertex plugin)
+						opts = strings.Join(lines, "\n")
+					}
+					for _, o := range goCloudOptRe.FindAllStringSubmatch(opts, -1) { // openai.NewClient(bedrock.WithRegion(...)): the option package picks the cloud
+						if goCloud[sdk[o[1]]] {
+							v.Provider, v.carrier, v.defEP = sdk[o[1]], id, ""
+							vseen[v.Provider] = true
+							break
+						}
+					}
+				}
+				if last == "NewMantleClient" { // anthropic-sdk-go/bedrock
+					v.carrier = "anthropic"
+				}
 				v.byok = keyPassedIn(w, lines)
 				sdkRedirect(&v, w)
 				// AI SDK: openai("gpt-...") is a Responses API call from @ai-sdk/openai 2.x
@@ -3231,7 +3275,7 @@ var redirectCtor = map[string]bool{
 	"OpenAI": true, "AsyncOpenAI": true, "Anthropic": true, "AsyncAnthropic": true, "ChatOpenAI": true, "ChatAnthropic": true,
 	"OpenAIEmbeddings": true, "createOpenAI": true, "createAnthropic": true, "OpenAILike": true, "createOpenAICompatible": true,
 	"AzureOpenAI": true, "AsyncAzureOpenAI": true, "AzureChatOpenAI": true, "AzureOpenAIEmbeddings": true,
-	"AnthropicBedrock": true, "AsyncAnthropicBedrock": true, "AnthropicVertex": true, "AsyncAnthropicVertex": true,
+	"AnthropicBedrock": true, "AsyncAnthropicBedrock": true, "AnthropicBedrockMantle": true, "AsyncAnthropicBedrockMantle": true, "BedrockOpenAI": true, "AsyncBedrockOpenAI": true, "AnthropicVertex": true, "AsyncAnthropicVertex": true,
 	"NewClientWithConfig": true, "DefaultAzureConfig": true, // go-openai: the config decides (DefaultConfig vs DefaultAzureConfig)
 	"OpenAIProvider": true, "AnthropicProvider": true, // Pydantic AI: base_url decides (carrierCtorRe)
 }
@@ -3605,7 +3649,7 @@ func sdkNames(kind string, lines []string) map[string]string {
 			if m == nil || !strings.Contains(m[2], ".") {
 				continue
 			}
-			id := longestPrefix(goIndex, m[2], '/')
+			id := goVendor(m[2])
 			name := m[1]
 			if name == "" {
 				segs := strings.Split(m[2], "/")
@@ -3691,9 +3735,9 @@ func stripComment(s string, hash bool) string {
 // (AzureOpenAI, AnthropicBedrock, AnthropicVertex, genai vertexai=True).
 func redirectedSDK(m string) string {
 	switch {
-	case strings.Contains(m, "AzureOpenAI"), strings.Contains(m, "AzureChatOpenAI"):
+	case strings.Contains(m, "AzureOpenAI"), strings.Contains(m, "AzureChatOpenAI"), strings.Contains(m, "BedrockOpenAI"):
 		return "openai"
-	case strings.Contains(m, "AnthropicBedrock"), strings.Contains(m, "AnthropicVertex"):
+	case strings.Contains(m, "AnthropicBedrock"), strings.Contains(m, "AnthropicVertex"), strings.HasPrefix(m, "Anthropic::"):
 		return "anthropic"
 	case strings.Contains(m, "DefaultAzureConfig"):
 		return "openai"
@@ -3748,6 +3792,12 @@ func keyPassedIn(w string, lines []string) bool {
 // optional: the setting may be absent (os.environ.get, process.env.X,
 // x && { baseURL: x }, ?? undefined), so the SDK's own host is the default.
 func baseURL(w string) (host, port string, set, optional bool) {
+	if m := bedrockArgRe.FindStringSubmatch(w); m != nil { // OpenAI(provider=bedrock(...)); a Bedrock API key works nowhere else
+		if m[1] == "azure" {
+			return "azure", "", true, false
+		}
+		return "bedrock", "", true, false
+	}
 	loc := baseArgRe.FindStringIndex(w)
 	if loc == nil {
 		// { apiKey, baseURL, fetch }: a variable. In a conditional spread,
@@ -3782,6 +3832,9 @@ func baseURL(w string) (host, port string, set, optional bool) {
 	if ollamaVarRe.MatchString(v) {
 		return "ollama", "", true, false
 	}
+	if bedrockVarRe.MatchString(v) {
+		return "bedrock", "", true, false
+	}
 	return "", "", true, optionalRe.MatchString(v) || spreadIfRe.MatchString(w[:loc[0]])
 }
 
@@ -3798,6 +3851,17 @@ var (
 	azureDeployPathRe = hinted("[\"'/]openai/deployments/[^/\"'\\s]+/(?:chat/)?completions\\b|[\"'`/]deployments/[^/\"'\\s]+/(?:chat/)?completions\\?api-version=")
 	azureHintRe       = regexp.MustCompile(`(?i)\bname["']?\s*:\s*["']azure|["']api-key["']\s*:`)
 	ollamaVarRe       = regexp.MustCompile(`(?i)\bollama_\w`)
+	bedrockVarRe      = regexp.MustCompile(`(?i)\b(?:aws_)?bedrock_?(?:\w+_)?(?:base_?|mantle_?|runtime_?)*(?:url|endpoint)\b`)
+	// bedrockArgRe: the OpenAI SDK's own provider for another cloud (group 1), or
+	// a Bedrock API key.
+	bedrockArgRe = regexp.MustCompile(`\bprovider["']?\s*[:=]\s*(?:OpenAI::Providers\.)?(bedrock|azure)\w*\(|\bAWS_BEARER_TOKEN_BEDROCK\b`)
+	// constBaseRe: a base URL given as a plain name (group 1).
+	constBaseRe = regexp.MustCompile(`(?i)\bbase_?url\b["']?\s*[:=]\s*([a-z_$][\w$]*)\s*(?:[,)}\n]|$)`)
+	// sdkBaseRe: a config file or env template sets the base URL the OpenAI
+	// (group 1) or Anthropic (group 2) SDK reads by itself, to a literal host
+	// (3, port 4). A commented line sets nothing. ponytail: one line; a Kubernetes
+	// name / value pair over two lines is not read.
+	sdkBaseRe = hinted(`^\s*(?:-\s+|export\s+|ENV\s+)?["']?(?:(OPENAI_(?:API_)?BASE(?:_URL)?)|(ANTHROPIC_BASE_URL))["']?\s*[:=]\s*["']?(?:\$\{\w+:-)?https?://([^/\s"':}]+)(?::(\d+))?`)
 	// ownBaseVarRe: a base-URL value read from the carrier vendor's own override
 	// setting (config.OPENAI_BASE_URL, settings.ANTHROPIC_API_BASE), by carrier:
 	// false = OpenAI, true = Anthropic. ponytail: a name match; a deployment that
@@ -3808,6 +3872,26 @@ var (
 		true:  regexp.MustCompile(`(?i)\bbase_?url\b["']?\s*[:=]\s*[\w.\[\]"']*\bANTHROPIC_(?:API_)?BASE(?:_?URL)?\b`),
 	}
 )
+
+// constBase: the base URL argument in w is a name that this file sets once, to
+// a URL literal: that URL as an argument, else "".
+func constBase(w string, lines []string) string {
+	m := constBaseRe.FindStringSubmatch(w)
+	if m == nil {
+		return ""
+	}
+	set := regexp.MustCompile(`^\s*(?:export\s+)?(?:(?:const|let|var)\s+)?` + regexp.QuoteMeta(m[1]) + "\\s*(?::\\s*\\w+\\s*)?=\\s*([\"'`]https?://.*)$")
+	found := ""
+	for _, l := range lines {
+		if v := set.FindStringSubmatch(l); v != nil {
+			if found != "" {
+				return "" // set twice: which one is not known
+			}
+			found = "base_url=" + v[1]
+		}
+	}
+	return found
+}
 
 // argValue returns one argument expression: up to the first ',' ')' '}' or
 // newline outside brackets and quotes.
@@ -3909,6 +3993,11 @@ func javaClient(f func(kind, prov, match string) Finding, m []string, lines []st
 			break
 		}
 	}
+	if b := javaBackendRe.FindStringSubmatch(chain.String()); b != nil && id == "anthropic" {
+		v.Provider, v.carrier = map[string]string{"Bedrock": "bedrock", "Vertex": "google-vertex"}[b[1]], id
+		v.Match += " with a " + b[0]
+		return v, true
+	}
 	if loc := baseURLCallRe.FindStringIndex(chain.String()); loc != nil {
 		sdkRedirect(&v, "baseUrl="+chain.String()[loc[1]:])
 		return v, true
@@ -3923,6 +4012,35 @@ func javaClient(f func(kind, prov, match string) Finding, m []string, lines []st
 		}
 	}
 	return v, true
+}
+
+// goCloudOptRe / goCloud: openai-go's option packages for another cloud.
+var (
+	goCloudOptRe = regexp.MustCompile(`\b(\w+)\.With[A-Z]\w*\(`)
+	goCloud      = map[string]bool{"bedrock": true, "azure-openai": true, "google-vertex": true}
+	// goHelperRe: openai-go / anthropic-sdk-go functions that build a request value.
+	goHelperRe = regexp.MustCompile(`^(?:String|Int|Float|Bool|Time|F|Ptr|Opt|Raw|File|Null|(?:User|System|Assistant|Developer|Tool)Message\w*|\w+ContentPart\w*|New\w*(?:Message|Block|Param|Content|Part|Union|Source)\w*)$`)
+	// clientArgRe: Pydantic AI's AnthropicModel(..., provider=p), AnthropicProvider(anthropic_client=c).
+	// Group 1: the provider is a name.
+	clientArgRe = regexp.MustCompile(`\b(?:openai|anthropic)_client\s*=|\bprovider\s*=\s*(?:[A-Z]\w*Provider\(|([A-Za-z_]\w*)\s*[,)\n])`)
+	// javaBackendRe: the Anthropic Java SDK's backend for another cloud (group 1).
+	javaBackendRe = regexp.MustCompile(`\b(Bedrock|Vertex)\w*Backend\b`)
+)
+
+// handedClient: a Pydantic AI model or provider built around a client or
+// provider class that this file names. gateway_provider('openai') is not one.
+func handedClient(w string, lines []string) bool {
+	m := clientArgRe.FindStringSubmatch(w)
+	if m == nil || m[1] == "" {
+		return m != nil
+	}
+	set := regexp.MustCompile(`\b` + regexp.QuoteMeta(m[1]) + `\s*=\s*[A-Z]\w*Provider\(`)
+	for _, l := range lines {
+		if set.MatchString(l) {
+			return true
+		}
+	}
+	return false
 }
 
 // carrierCall is the vendor-call finding for an OpenAI / Anthropic client.
@@ -3940,11 +4058,16 @@ func carrierCall(f func(kind, prov, match string) Finding, name, host, port stri
 		v.Provider, v.Match = "azure-openai", name+"() base URL .../openai/... (Azure)"
 	case host == "ollama":
 		v.Provider, v.Match = "ollama", name+"() base URL from an OLLAMA_* setting"
+	case host == "bedrock":
+		v.Provider, v.Match = "bedrock", name+"() set up for Amazon Bedrock"
 	default:
 		v.Provider, v.Match = hostTarget(host, port), name+"() base URL "+host
 	}
 	if v.Provider != sdk {
 		v.carrier = sdk
+	}
+	if !set || host == "" {
+		v.defEP = sdk
 	}
 	return v
 }
@@ -3983,6 +4106,8 @@ func sdkRedirect(v *Finding, w string) {
 		}
 	case "ollama":
 		id, what = "ollama", "from an OLLAMA_* setting"
+	case "bedrock":
+		id, what = "bedrock", "from a Bedrock setting"
 	default:
 		id, what = hostTarget(host, port), host
 	}
@@ -4366,10 +4491,96 @@ func scrub(all []Finding, secrets map[string]bool) []Finding {
 	return out
 }
 
+// placeDefaults moves an OpenAI / Anthropic client whose code names no address
+// to where the repo says it goes: to Amazon Bedrock when its model ids exist
+// only there ("us.openai.gpt-5.6-sol"), or to the one vendor the repo's env
+// template or deploy config sets as the SDK's base URL (OPENAI_BASE_URL).
+// A plain id of the SDK's own vendor in the same file ("gpt-5.5") keeps the
+// client where it is: Bedrock does not take it.
+// ponytail: a base URL set only on the server is not in the repo; such a client
+// with a plain or no model id still reads as the SDK's vendor.
+func placeDefaults(all []Finding) []Finding {
+	type key struct{ file, sdk string }
+	onBedrock, own := map[key]bool{}, map[key]bool{} // file "" = the repo's product code
+	base := map[string]string{}                      // sdk -> target, "*" = several
+	bedrockClient := false
+	kept := all[:0]
+	for _, f := range all {
+		switch {
+		case f.Kind == "sdk-base":
+			if t := base[f.Match]; !f.Dev && (t == "" || t == f.Provider) {
+				base[f.Match] = f.Provider
+			} else if !f.Dev {
+				base[f.Match] = "*"
+			}
+			continue // internal
+		case f.Kind == "model" && !f.text:
+			for _, sdk := range []string{"openai", "anthropic"} {
+				set := own
+				if f.Provider == "bedrock" && strings.Contains(f.Match, sdk+".") {
+					set = onBedrock
+				} else if f.Provider != "" || f.family != sdk || f.routed {
+					continue
+				}
+				set[key{f.File, sdk}] = true
+				if !f.Dev {
+					set[key{"", sdk}] = true
+				}
+			}
+		case !f.Dev && f.Provider == "bedrock" && (f.Kind == "vendor-call" || f.Kind == "import" || f.Kind == "endpoint"):
+			bedrockClient = true
+		}
+		kept = append(kept, f)
+	}
+	all = kept
+	moved := map[key]string{}
+	for i := range all {
+		f := &all[i]
+		sdk := f.defEP
+		if sdk == "" {
+			continue
+		}
+		file, repo := key{f.File, sdk}, key{"", sdk}
+		to, why := "", "with a Bedrock model id"
+		switch t := base[sdk]; {
+		case own[file]:
+			if p := byID[t]; p != nil && p.Kind == "llm" && t != "bedrock" {
+				to = t
+			}
+		case onBedrock[file], onBedrock[repo] && !own[repo] && !bedrockClient && !f.Dev:
+			to = "bedrock"
+		default:
+			if p := byID[t]; p != nil && p.Kind == "llm" {
+				to = t
+			}
+		}
+		if to == "" || to == sdk || f.Provider != sdk && f.Provider != configEndpoint {
+			continue
+		}
+		if to != "bedrock" || !onBedrock[file] && !onBedrock[repo] {
+			why = "base URL set in the repo's config"
+		}
+		f.Match = strings.TrimSuffix(strings.TrimSuffix(f.Match, " base URL set by configuration"), " (endpoint may be overridden by config)") + ", " + why
+		f.Provider, f.carrier, f.Flags, f.agentRun = to, sdk, remove(f.Flags, "endpoint-override"), false
+		moved[file] = to
+	}
+	for i := range all { // functions that hand out that client (calls in other files)
+		if f := &all[i]; f.Kind == "client-factory" && (f.recv == "openai" || f.recv == "anthropic" || f.recv == configEndpoint) {
+			for _, sdk := range []string{"openai", "anthropic"} {
+				if to := moved[key{f.File, sdk}]; to != "" && (f.recv == sdk || f.recv == configEndpoint) {
+					f.recv = to
+				}
+			}
+		}
+	}
+	return all
+}
+
 // resolve attributes calls, models and flags to providers using what else is
 // in the same file, then the repo. Unattributable findings are dropped
 // (precision over recall).
 func resolve(all []Finding) []Finding {
+	all = placeDefaults(all)
 	carriers := map[string]bool{"openai": true, "anthropic": true, "google-gemini": true}
 	// A call on a client built by a function in another file of the repo goes
 	// to the one vendor that function builds ("*": several, nothing moves).
@@ -4667,6 +4878,10 @@ func resolve(all []Finding) []Finding {
 			if id := mastraVendor(f.Match); mastraFile[f.File] && id != "" && !f.liteRoute && !f.lcRoute && !f.pydRoute && !f.Dev && !f.text && f.lcVal &&
 				(f.Provider == "" || f.Provider == id) {
 				f.Provider, f.msRoute = id, true
+			}
+			// Oracle's OCI takes the same maker-prefixed ids as Bedrock.
+			if f.Provider == "bedrock" && contains(fileSet[f.File], "oci-genai") && !contains(fileSet[f.File], "bedrock") {
+				f.Provider = "oci-genai"
 			}
 			if f.Provider == "" {
 				f.Provider = resolveModel(f.File, f.family, repoAny)
