@@ -1,0 +1,14 @@
+{
+  "name": "diasso-scan",
+  "displayName": "Diasso Scan",
+  "version": "1.0.0",
+  "description": "Lists the AI vendors a public GitHub repo sends data to, with the file and line for each. Looks up what each AI provider keeps, and drafts an AI subprocessor table.",
+  "author": { "name": "Diasso", "url": "https://diasso.dev" },
+  "homepage": "https://diasso.dev/connector/",
+  "repository": "https://github.com/diasso-dev/diasso-scan",
+  "license": "MIT",
+  "keywords": ["ai-subprocessors", "security-questionnaire", "vendor-review", "dpa", "llm"],
+  "mcpServers": {
+    "diasso": { "type": "http", "url": "https://mcp.diasso.dev/mcp" }
+  }
+}
