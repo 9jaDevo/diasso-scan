@@ -6,7 +6,15 @@ FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c86
 ARG TARGETARCH
 LABEL org.opencontainers.image.source="https://github.com/diasso-dev/diasso-scan" \
       org.opencontainers.image.description="Lists the AI vendors and models a codebase calls, with the file and line for each" \
-      org.opencontainers.image.licenses="MIT"
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.title="Diasso Scan" \
+      org.opencontainers.image.vendor="Diasso" \
+      org.opencontainers.image.url="https://diasso.dev" \
+      org.opencontainers.image.documentation="https://github.com/diasso-dev/diasso-scan/blob/main/docs/install.md" \
+      io.artifacthub.package.category="security" \
+      io.artifacthub.package.license="MIT" \
+      io.artifacthub.package.keywords="ai-bom,sbom,cyclonedx,subprocessors,vendor-risk,llm,static-analysis" \
+      io.artifacthub.package.logo-url="https://diasso.dev/brand/mark-512.png"
 COPY bin/linux_${TARGETARCH}/diasso-scan /usr/local/bin/diasso-scan
 WORKDIR /src
 ENTRYPOINT ["diasso-scan"]

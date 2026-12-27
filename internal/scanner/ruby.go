@@ -53,7 +53,7 @@ func rubyLines(raw []string) []string {
 }
 
 // rubyFindings: the Ruby-only shapes on one line (comments already removed).
-func rubyFindings(line string, llmFile bool, f func(kind, prov, match string) Finding) (out []Finding) {
+func rubyFindings(line string, lines []string, i int, llmFile bool, f func(kind, prov, match string) Finding) (out []Finding) {
 	if m := rbRequireRe.FindStringSubmatch(line); m != nil {
 		id := gemProviders[m[1]]
 		if id == "" {
@@ -70,8 +70,30 @@ func rubyFindings(line string, llmFile bool, f func(kind, prov, match string) Fi
 	}
 	if m := rbLLMKeyRe.FindStringSubmatch(line); m != nil && llmFile {
 		if id := rubyLLMProv[m[1]]; id != "" {
-			out = append(out, f("vendor-call", id, "RubyLLM configured with config."+m[1]+"_api_key"))
+			v := f("vendor-call", id, "RubyLLM configured with config."+m[1]+"_api_key")
+			if base := rubyLLMBase(m[1], lines, i); base != "" {
+				sdkRedirect(&v, base)
+			}
+			out = append(out, v)
 		}
 	}
 	return out
 }
+
+// rubyLLMBase: the literal address that config.<provider>_api_base gets in the
+// block that sets the provider's key on line i, as a constructor argument. A
+// value from the environment may be unset, and one behind an if may not apply:
+// both keep the vendor.
+func rubyLLMBase(provider string, lines []string, i int) string {
+	set := regexp.MustCompile(`^\s*config\.` + provider + `_api_base\s*=\s*(["'].*)$`)
+	for j := max(0, i-30); j < min(len(lines), i+30); j++ {
+		if m := set.FindStringSubmatch(lines[j]); m != nil && indentOf(lines[j]) == indentOf(lines[i]) && !rbIfRe.MatchString(m[1]) {
+			if host, _, _, _ := baseURL("base_url=" + m[1]); host != "" {
+				return "base_url=" + m[1]
+			}
+		}
+	}
+	return ""
+}
+
+var rbIfRe = regexp.MustCompile(`\s(?:if|unless)\s`)

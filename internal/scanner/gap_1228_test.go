@@ -1,0 +1,347 @@
+package scanner
+
+import (
+	"context"
+	"errors"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+)
+
+// Bugs found on 26 real apps and in the vendors' own docs samples (v0.5.20
+// field test, 2026-12-28). want lists every vendor called in code, sorted: a missing
+// row and a false row both fail.
+type calledCase struct {
+	name  string
+	files map[string]string
+	want  string
+}
+
+func checkCalled(t *testing.T, cases []calledCase) {
+	t.Helper()
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			inv, _ := scanTree(t, c.files)
+			var got []string
+			for _, p := range inv.Providers {
+				if p.Tier == TierCalled {
+					got = append(got, p.ID)
+				}
+			}
+			sort.Strings(got)
+			if g := strings.Join(got, ","); g != c.want {
+				t.Errorf("called %q, want %q", g, c.want)
+			}
+		})
+	}
+}
+
+func one(name, src string) map[string]string { return map[string]string{name: src} }
+
+func TestRequestChains(t *testing.T) {
+	const url = "https://api.openai.com/v1/chat/completions"
+	php := func(s string) map[string]string { return one("app/a.php", "<?php\nfunction ask($q) {\n"+s+"\n}\n") }
+	checkCalled(t, []calledCase{
+		{"rust", one("src/main.rs", "async fn f(client: &reqwest::Client) {\n    let r = client\n        .post(\""+url+"\")\n        .send()\n        .await?;\n}\n"), "openai"},
+		{"rust, field and URL on lines of their own", one("src/main.rs", "async fn f(&self) {\n    let r = self\n        .client\n        // the search\n        .post(\n            \"https://google.serper.dev/search\",\n        )\n        .send();\n}\n"), "serper"},
+		{"rust, new client", one("src/main.rs", "async fn f() {\n    let r = reqwest::Client::new()\n        .post(\""+url+"\")\n        .send();\n}\n"), "openai"},
+		{"js", one("a.ts", "const r = await axios\n  .post(\""+url+"\", b)\n  .then((r) => r.data);\n"), "openai"},
+		{"js, client made in place", one("a.ts", "const r = await axios.create({\n  timeout: 5,\n}).post(\""+url+"\", b);\n"), "openai"},
+		{"js, constant", one("a.ts", "const TARGET = \""+url+"\";\nconst r = await axios\n  .post(TARGET, b);\n"), "openai"},
+		{"kotlin", one("a.kt", "suspend fun ask(q: String) = client\n    .post(\""+url+"\") {\n        setBody(q)\n    }\n"), "openai"},
+		{"okhttp", one("a.kt", "val r = Request.Builder()\n    .addHeader(\"a\", \"b\")\n    .url(\""+url+"\")\n    .build()\n"), "openai"},
+		{"go resty", one("a.go", "package a\nfunc f() {\n\tc.R().\n\t\tSetBody(map[string]any{\n\t\t\t\"model\": \"m\",\n\t\t}).\n\t\tPost(\""+url+"\")\n}\n"), "openai"},
+		{"ruby faraday", one("a.rb", "def ask(q)\n  Faraday\n    .new\n    .post(\""+url+"\", q)\nend\n"), "openai"},
+		{"ruby http.rb", one("a.rb", "def ask(q) = HTTP.auth(\"Bearer #{k}\").post(\""+url+"\", json: q)\n"), "openai"},
+		{"ruby Net::HTTP", one("a.rb", "def ask(q)\n  Net::HTTP.post(URI(\""+url+"\"), q)\nend\n"), "openai"},
+		{"ruby URI.parse", one("a.rb", "def ask(q)\n  target = Net::HTTP.post_form(URI.parse(\""+url+"\"), q)\nend\n"), "openai"},
+		{"php curl_init", php("$ch = curl_init('" + url + "');"), "openai"},
+		{"php CURLOPT_URL", php("curl_setopt($ch, CURLOPT_URL, '" + url + "');"), "openai"},
+		{"wordpress", php("return wp_remote_post('" + url + "', $a);"), "openai"},
+		{"laravel", php("return Http::post('" + url + "', $a);"), "openai"},
+		{"laravel chain", php("return Http::withToken(config('services.openai.key'))\n    ->timeout(60)\n    ->post('" + url + "', $a);"), "openai"},
+		{"laravel base url", php("return Http::withToken($k)->baseUrl('https://api.openai.com/v1')->post('/chat/completions', $a);"), "openai"},
+		{"guzzle", php("return $this->client->post('" + url + "', $a);"), "openai"},
+
+		// Nothing is sent.
+		{"commented-out chain", one("src/main.rs", "fn f() {\n    let r = client\n        // .post(\""+url+"\")\n        .get(local);\n}\n"), ""},
+		{"php comments", php("// $ch = curl_init('" + url + "');\n/* Http::post('" + url + "') */"), ""},
+		{"docs", map[string]string{"docs/api.md": "curl_init('" + url + "')\n", "README.md": "client\n  .post(\"" + url + "\")\n"}, ""},
+		{"test file", map[string]string{"tests/a.php": "<?php Http::post('" + url + "');", "src/client_test.rs": "client\n.post(\"" + url + "\")"}, ""},
+		{"localhost", php("Http::withToken($k)\n    ->post('http://localhost:8080/v1/chat/completions', $a);"), ""},
+		{"label", one("a.tsx", "export const F = () => <Field label=\"Default: "+url+"\" hint={t\n  .label(\""+url+"\")} />;\n"), ""},
+		{"lookups", one("a.py", "row = session.query(Link).get(\""+url+"\")\nx = cache\\\n    .get(\""+url+"\")\ny = allowed.get(\""+url+"\")\n"), ""},
+		{"other curl option", php("curl_setopt($ch, CURLOPT_REFERER, '" + url + "');"), ""},
+		{"faked in php", php("Http::fake(['" + url + "' => Http::response([])]);"), ""},
+		{"builder of something else", one("a.kt", "val l = Link.Builder()\n    .url(\""+url+"\")\n    .build()\n"), ""},
+	})
+}
+
+// boto3 names the service in an argument that black puts on its own line.
+func TestWrappedBoto3Client(t *testing.T) {
+	const use = "client.converse(modelId=MODEL, messages=[])\n"
+	checkCalled(t, []calledCase{
+		{"service on its own line", one("a.py", "import boto3\nclient = boto3.client(\n    \"bedrock-runtime\",\n    region_name=\"us-east-1\",\n)\n"+use), "bedrock"},
+		{"service_name on its own line", one("a.py", "import boto3\nclient = boto3.client(\n    # the runtime API\n    service_name=\"bedrock-runtime\",\n    region_name=\"us-east-1\",\n)\n"+use), "bedrock"},
+		{"service_name last", one("a.py", "import boto3\nclient = boto3.client(region_name=\"us-east-1\", service_name=\"bedrock-runtime\")\n"+use), "bedrock"},
+		{"session", one("a.py", "import boto3\nclient = boto3.Session(\n    profile_name=\"p\",\n).client(\n    \"bedrock-runtime\",\n)\n"+use), "bedrock"},
+		{"aioboto3", one("a.py", "import aioboto3\nasync def f():\n    async with aioboto3.Session().client(\n        service_name=\"bedrock-runtime\",\n        config=Config(read_timeout=5),\n    ) as client:\n        await "+use), "bedrock"},
+		{"aiobotocore", one("a.py", "from aiobotocore.session import get_session\nasync def f():\n    async with get_session().create_client(\n        \"bedrock-runtime\",\n    ) as client:\n        await "+use), "bedrock"},
+		{"sagemaker", one("a.py", "import boto3\nclient = boto3.client(\n    \"sagemaker-runtime\",\n)\nclient.invoke_endpoint(EndpointName=\"e\", Body=b)\n"), "sagemaker"},
+		{"one line", one("a.py", "import boto3\nclient = boto3.client(\"bedrock-runtime\")\n"+use), "bedrock"},
+
+		{"another service", one("a.py", "import boto3\nclient = boto3.client(\n    \"s3\",\n    endpoint_url=u,\n)\nclient.put_object(Bucket=\"bedrock-runtime\")\n"), ""},
+		{"commented out", one("a.py", "import boto3\nclient = boto3.client(\n    # \"bedrock-runtime\",\n    \"s3\",\n)\n"), ""},
+		{"docstring", one("a.py", "def f():\n    \"\"\"Example:\n\n    client = boto3.client(\n        \"bedrock-runtime\",\n    )\n    \"\"\"\n"), ""},
+		{"help text", one("a.py", "print('run boto3.client(', \"bedrock-runtime\")\n"), ""},
+		{"test file", one("tests/test_a.py", "client = boto3.client(\n    \"bedrock-runtime\",\n)\n"), ""},
+	})
+}
+
+// The OpenAI SDK's own provider for another cloud: that cloud gets the data.
+func TestOpenAIProviderArgument(t *testing.T) {
+	py := func(p, args string) map[string]string {
+		return one("a.py", "from openai import OpenAI\nfrom openai.providers import "+p+"\nclient = OpenAI(\n    provider="+p+"("+args+"),\n)\nclient.responses.create(model=\"m\", input=q)\n")
+	}
+	js := func(p, args string) map[string]string {
+		return one("a.ts", "import OpenAI from \"openai\";\nimport { "+p+" } from \"openai/providers/"+p+"\";\nconst client = new OpenAI({ provider: "+p+"("+args+") });\nawait client.responses.create({ model: \"m\", input: q });\n")
+	}
+	rb := func(p, args string) map[string]string {
+		return one("a.rb", "require \"openai\"\nclient = OpenAI::Client.new(provider: OpenAI::Providers."+p+"("+args+"))\nclient.responses.create(model: \"m\", input: q)\n")
+	}
+	checkCalled(t, []calledCase{
+		{"python vertex", py("vertex", `project="p", location="us-east5"`), "google-vertex"},
+		{"js vertex", js("vertex", `{ project: "p", location: "us-east5" }`), "google-vertex"},
+		{"ruby vertex", rb("vertex", `project: "p", location: "us-east5"`), "google-vertex"},
+		{"python bedrock", py("bedrock", `region="us-east-1"`), "bedrock"},
+		{"js bedrock", js("bedrock", `{ region: "us-east-1" }`), "bedrock"},
+		{"ruby bedrock", rb("bedrock", `region: "us-east-1"`), "bedrock"},
+		{"ruby azure", rb("azure", `endpoint: e`), "azure-openai"},
+		{"commented out", one("a.py", "from openai import OpenAI\nclient = OpenAI(\n    # provider=vertex(project=\"p\"),\n)\nclient.responses.create(model=\"gpt-5\", input=q)\n"), "openai"},
+	})
+}
+
+// A folder of the repo that is named like a vendor's SDK is the repo's own code.
+func TestLocalPackageNamedLikeVendor(t *testing.T) {
+	const use = "from groq import Groq\nclient = Groq()\nclient.chat.completions.create(model=\"m\", messages=[])\n"
+	const own = "class Groq:\n    pass\n"
+	checkCalled(t, []calledCase{
+		{"own package", map[string]string{"groq/__init__.py": own, "main.py": use}, ""},
+		{"own package, used in it", map[string]string{"groq/__init__.py": "from .client import Groq\n", "groq/client.py": own, "groq/run.py": use}, ""},
+		{"own package in a source root", map[string]string{"backend/groq/__init__.py": own, "backend/api/main.py": use, "requirements.txt": "fastapi\n"}, ""},
+		{"own package, module import", map[string]string{"groq/__init__.py": own, "main.py": "import groq\nclient = groq.Groq()\nclient.chat.completions.create(model=\"m\", messages=[])\n"}, ""},
+		{"own openai package", map[string]string{"openai/__init__.py": "class OpenAI:\n    pass\n", "main.py": "from openai import OpenAI\nclient = OpenAI()\nclient.chat.completions.create(model=\"m\", messages=[])\n"}, ""},
+		{"own package that calls the vendor", map[string]string{"groq/__init__.py": "import httpx\ndef ask(b):\n    return httpx.post(\"https://api.groq.com/openai/v1/chat/completions\", json=b)\n", "main.py": "from groq import ask\nask(b)\n"}, "groq"},
+
+		{"SDK", map[string]string{"main.py": use}, "groq"},
+		{"SDK declared next to an own package", map[string]string{"groq/__init__.py": own, "main.py": use, "requirements.txt": "groq==0.9\n"}, "groq"},
+		{"SDK declared in setup.py", map[string]string{"groq/__init__.py": own, "main.py": use, "setup.py": "from setuptools import setup\nsetup(name=\"x\", install_requires=[\"groq>=0.9\"])\n"}, "groq"},
+		{"folder without __init__.py", map[string]string{"groq/helper.py": "x = 1\n", "main.py": use}, "groq"},
+		{"subpackage of the app", map[string]string{"app/__init__.py": "", "app/groq/__init__.py": "", "app/groq/client.py": use, "app/main.py": use}, "groq"},
+	})
+}
+
+// Values the OpenAI and Anthropic SDKs export for an argument are no request
+// of their own: an Azure-only or Bedrock-only app uses them too.
+func TestSDKValueHelpers(t *testing.T) {
+	azure := func(imports, args string) map[string]string {
+		return one("a.py", imports+"client = AzureOpenAI(azure_endpoint=E, api_version=\"2024-06-01\")\nclient.chat.completions.create(model=\"prod\", messages=[], "+args+")\n")
+	}
+	azureJS := func(imports, args string) map[string]string {
+		return one("a.ts", imports+"const client = new AzureOpenAI({ endpoint: E, apiVersion: \"2024-10-21\" });\nawait client.chat.completions.create({ model: \"prod\", messages: [], "+args+" });\n")
+	}
+	const ns = "import openai\nfrom openai import AzureOpenAI\n"
+	checkCalled(t, []calledCase{
+		{"openai.Timeout", azure(ns, "timeout=openai.Timeout(30)"), "azure-openai"},
+		{"openai.NotGiven", azure(ns, "tools=openai.NotGiven()"), "azure-openai"},
+		{"openai.Omit", azure(ns, "extra_headers={\"X\": openai.Omit()}"), "azure-openai"},
+		{"openai.DefaultHttpxClient", one("a.py", ns+"client = AzureOpenAI(\n    azure_endpoint=E,\n    http_client=openai.DefaultHttpxClient(proxy=p),\n)\n"), "azure-openai"},
+		{"imported names", azure("from openai import AzureOpenAI, NotGiven, Timeout\n", "tools=NotGiven(), timeout=Timeout(30)"), "azure-openai"},
+		{"imported under another name", azure("from openai import AzureOpenAI, NotGiven as NG\n", "tools=NG()"), "azure-openai"},
+		{"event handler", one("a.py", "from openai import AzureOpenAI, AssistantEventHandler\nclient = AzureOpenAI(azure_endpoint=E)\nclass H(AssistantEventHandler):\n    pass\n"), "azure-openai"},
+		{"zodResponseFormat", azureJS("import { AzureOpenAI } from \"openai\";\nimport { zodResponseFormat } from \"openai/helpers/zod\";\n", "response_format: zodResponseFormat(S, \"s\")"), "azure-openai"},
+		{"toFile", azureJS("import { AzureOpenAI, toFile } from \"openai\";\n", "file: await toFile(b, \"a.mp3\")"), "azure-openai"},
+		{"anthropic on bedrock", one("a.py", "import anthropic\nfrom anthropic import AnthropicBedrock\nclient = AnthropicBedrock()\nclient.messages.create(model=\"us.anthropic.claude-sonnet-4-6\", system=anthropic.NotGiven(), messages=[])\n"), "bedrock"},
+
+		{"openai client with helpers", one("a.py", "import openai\nclient = openai.OpenAI(timeout=openai.Timeout(30))\nclient.chat.completions.create(model=\"gpt-5\", tools=openai.NotGiven(), messages=[])\n"), "openai"},
+		{"both clients", one("a.py", ns+"a = AzureOpenAI(azure_endpoint=E)\nb = openai.OpenAI(timeout=openai.Timeout(30))\n"), "azure-openai,openai"},
+	})
+}
+
+// go-openai and openai-go pointed at another vendor: OpenAI is not a row.
+func TestGoBaseURLForms(t *testing.T) {
+	// goOpenAI: a function that builds a go-openai client around body.
+	goOpenAI := func(body string) string {
+		return "\nfunc NewClient(token, region, baseURL string) *openai.Client {\n\tcfg := openai.DefaultConfig(token)\n" + body + "\treturn openai.NewClientWithConfig(cfg)\n}\n"
+	}
+	const head = "package ai\n\nimport \"github.com/sashabaranov/go-openai\"\n\nconst groqBaseURL = \"https://api.groq.com/openai/v1\"\n"
+	const plain = "package ai\n\nimport \"github.com/sashabaranov/go-openai\"\n"
+	const official = "package ai\n\nimport (\n\t\"github.com/openai/openai-go/v2\"\n\t\"github.com/openai/openai-go/v2/option\"\n)\n\nfunc f(region string) {\n"
+	checkCalled(t, []calledCase{
+		{"Sprintf", one("m.go", plain+goOpenAI("\tcfg.BaseURL = fmt.Sprintf(\"https://bedrock-mantle.%s.api.aws/v1\", region)\n")), "bedrock"},
+		{"if / else", one("m.go", head+goOpenAI("\tif baseURL != \"\" {\n\t\tcfg.BaseURL = baseURL\n\t} else {\n\t\tcfg.BaseURL = groqBaseURL\n\t}\n")), "groq"},
+		{"default in a variable", one("m.go", plain+goOpenAI("\turl := \"https://api.groq.com/openai/v1\"\n\tif baseURL != \"\" {\n\t\turl = baseURL\n\t}\n\tcfg.BaseURL = url\n")), "groq"},
+		{"option with Sprintf", one("m.go", official+"\tc := openai.NewClient(option.WithBaseURL(fmt.Sprintf(\"https://bedrock-mantle.%s.api.aws/v1\", region)))\n\tc.Chat.Completions.New(ctx, p)\n}\n"), "bedrock"},
+		{"plain literal", one("m.go", plain+goOpenAI("\tcfg.BaseURL = \"https://api.groq.com/openai/v1\"\n")), "groq"},
+
+		{"no address", one("m.go", plain+goOpenAI("")), "openai"},
+		{"optional override", one("m.go", plain+goOpenAI("\tif baseURL != \"\" {\n\t\tcfg.BaseURL = baseURL\n\t}\n")), "openai"},
+		{"one branch only", one("m.go", plain+goOpenAI("\tif region == \"groq\" {\n\t\tcfg.BaseURL = \"https://api.groq.com/openai/v1\"\n\t} else {\n\t\tlog.Print(region)\n\t}\n")), "groq,openai"},
+		{"two functions", one("m.go", plain+goOpenAI("")+strings.Replace(goOpenAI("\tcfg.BaseURL = \"https://api.groq.com/openai/v1\"\n"), "NewClient(", "NewGroq(", 1)), "groq,openai"},
+		{"commented out", one("m.go", plain+goOpenAI("\t// cfg.BaseURL = \"https://api.groq.com/openai/v1\"\n")), "openai"},
+		{"localhost", one("m.go", plain+goOpenAI("\tcfg.BaseURL = fmt.Sprintf(\"http://localhost:%s/v1\", region)\n")), "local"},
+	})
+}
+
+// OPENAI_BASE_URL in an env template moves the clients of its own package, not
+// the product's (karakeep's tools/compare-models).
+func TestBaseURLSettingStaysInItsPackage(t *testing.T) {
+	const client = "import OpenAI from \"openai\";\nconst client = new OpenAI({ apiKey: config.apiKey, baseURL: config.baseURL });\nawait client.chat.completions.create({ model: \"gpt-5\", messages: [] });\n"
+	const plain = "import OpenAI from \"openai\";\nconst client = new OpenAI();\nawait client.chat.completions.create({ model: process.env.M, messages: [] });\n"
+	const env = "OPENAI_BASE_URL=https://openrouter.ai/api/v1\n"
+	const pkg = "{\"name\":\"x\",\"dependencies\":{\"openai\":\"^4\"}}\n"
+	checkCalled(t, []calledCase{
+		{"another package", map[string]string{"app/package.json": pkg, "app/client.ts": plain, "tools/compare/package.json": pkg, "tools/compare/.env.example": env}, "openai"},
+		{"another package, address from config", map[string]string{"app/package.json": pkg, "app/client.ts": client, "tools/compare/package.json": pkg, "tools/compare/.env.example": env}, ""},
+		{"another python tool", map[string]string{"package.json": pkg, "app/client.ts": plain, "tools/compare/requirements.txt": "httpx\n", "tools/compare/.env.example": env}, "openai"},
+		{"closest setting wins", map[string]string{"package.json": pkg, ".env.example": "OPENAI_BASE_URL=https://api.groq.com/openai/v1\n", "app/client.ts": plain, "tools/compare/package.json": pkg, "tools/compare/.env.example": env}, "groq"},
+
+		{"same package", map[string]string{"app/package.json": pkg, "app/src/client.ts": plain, "app/.env.example": env}, "openrouter"},
+		{"monorepo root", map[string]string{"package.json": pkg, "apps/web/package.json": pkg, "apps/web/client.ts": plain, ".env.example": env}, "openrouter"},
+		{"deploy folder", map[string]string{"package.json": pkg, "src/client.ts": plain, "deploy/docker-compose.yml": "services:\n  app:\n    environment:\n      OPENAI_BASE_URL: https://openrouter.ai/api/v1\n"}, "openrouter"},
+	})
+}
+
+// <name>.cognitiveservices.azure.com is the host of every Azure AI service.
+func TestAzureSharedHost(t *testing.T) {
+	const host = "https://acme.cognitiveservices.azure.com"
+	const docintel = "from azure.ai.documentintelligence import DocumentIntelligenceClient\n"
+	checkCalled(t, []calledCase{
+		{"document intelligence", one("a.py", docintel+"client = DocumentIntelligenceClient(\n    endpoint=f\"https://{name}.cognitiveservices.azure.com/\",\n    credential=cred,\n)\n"), "azure-docintel"},
+		{"document intelligence, constant", one("a.py", docintel+"ENDPOINT = \""+host+"/\"\nclient = DocumentIntelligenceClient(endpoint=ENDPOINT, credential=cred)\n"), "azure-docintel"},
+		{"document intelligence, js", one("a.ts", "import DocumentIntelligence from \"@azure-rest/ai-document-intelligence\";\nconst endpoint = \""+host+"\";\nconst client = DocumentIntelligence(endpoint, cred);\n"), "azure-docintel"},
+		{"document intelligence, http", one("a.py", "requests.post(\""+host+"/formrecognizer/documentModels/prebuilt-read:analyze\", data=b)\n"), "azure-docintel"},
+		{"speech", one("a.py", "import azure.cognitiveservices.speech as speechsdk\ncfg = speechsdk.SpeechConfig(subscription=k, endpoint=\""+host+"\")\n"), ""},
+		{"vision, http", one("a.py", "requests.post(\""+host+"/vision/v3.2/read/analyze\", data=b)\n"), "azure-vision"},
+		{"speech, http", one("a.py", "requests.post(\""+host+"/speechtotext/transcriptions:transcribe\", data=b)\n"), ""},
+		{"no sign of which", one("deploy.yaml", "endpoint: "+host+"/\n"), ""},
+
+		{"openai path", one("a.py", "requests.post(\""+host+"/openai/deployments/d/chat/completions?api-version=2024-10-21\", json=b)\n"), "azure-openai"},
+		{"openai client", one("a.py", "from openai import AzureOpenAI\nclient = AzureOpenAI(azure_endpoint=\""+host+"/\", api_version=\"2024-06-01\")\n"), "azure-openai"},
+		{"openai setting", one("deploy.yaml", "AZURE_OPENAI_ENDPOINT: "+host+"/\n"), "azure-openai"},
+		{"both clients", one("a.py", docintel+"from openai import AzureOpenAI\na = AzureOpenAI(azure_endpoint=\""+host+"/\")\nb = DocumentIntelligenceClient(\n    endpoint=\""+host+"/\",\n)\n"), "azure-docintel,azure-openai"},
+	})
+}
+
+// The URL comes out of a function of the same file (big-AGI's Bedrock calls).
+func TestReturnedURL(t *testing.T) {
+	const url = "https://api.openai.com/v1/chat/completions"
+	const rt = "`https://bedrock-runtime.${region}.amazonaws.com/model/${id}/converse`"
+	checkCalled(t, []calledCase{
+		{"js", one("a.ts", "export function runtimeUrl(region: string, id: string) {\n  return "+rt+";\n}\nconst r = await fetch(runtimeUrl(region, id), { method: \"POST\", body });\n"), "bedrock"},
+		{"js, through a variable", one("a.ts", "function target(region: string, id: string) {\n  if (id) {\n    return "+rt+";\n  }\n}\nconst u = target(region, id);\nconst r = await fetch(u, { method: \"POST\", body });\n"), "bedrock"},
+		{"js arrow", one("a.ts", "const chat = (v: string) => `https://api.openai.com/${v}/chat/completions`;\nawait axios.post(chat(\"v1\"), body);\n"), "openai"},
+		{"js, one line", one("a.ts", "export function chat(b?: string) { return `"+url+"`; }\nawait fetch(chat(), { method: \"POST\", body });\n"), "openai"},
+		{"js method", one("a.ts", "class A {\n  private target(): string {\n    return \""+url+"\";\n  }\n  async ask() {\n    return fetch(this.target(), { method: \"POST\", body });\n  }\n}\n"), "openai"},
+		{"python", one("a.py", "def runtime(region, model):\n    return f\"https://bedrock-runtime.{region}.amazonaws.com/model/{model}/converse\"\n\ndef ask(q):\n    return httpx.post(runtime(r, m), json=q)\n"), "bedrock"},
+		{"python method", one("a.py", "class A:\n    def target(self):\n        return \""+url+"\"\n    def ask(self, q):\n        return requests.post(self.target(), json=q)\n"), "openai"},
+
+		{"never called", one("a.ts", "export function target() {\n  return \""+url+"\";\n}\n"), ""},
+		{"shown, not requested", one("a.tsx", "function target() {\n  return \""+url+"\";\n}\nconst t = target();\nexport const F = () => <a href={t} title={target()}>API</a>;\n"), ""},
+		{"same variable name in another function", one("a.ts", "function target() {\n  return \""+url+"\";\n}\nfunction a() { show(target()); }\nfunction b(u: string) { return fetch(u); }\n"), ""},
+		{"compared", one("a.py", "def target():\n    return \""+url+"\"\n\nif base == target():\n    print(base)\n"), ""},
+		{"call only in a comment", one("a.ts", "function target() {\n  return \""+url+"\";\n}\n// await fetch(target());\n"), ""},
+		{"localhost", one("a.ts", "function target() {\n  return \"http://localhost:8080/v1/chat/completions\";\n}\nawait fetch(target(), { method: \"POST\", body });\n"), ""},
+	})
+}
+
+// Default addresses kept in a table, a ternary, brackets or unwrap_or.
+func TestDefaultAddressShapes(t *testing.T) {
+	const table = "ENDPOINTS = {\n    \"global\": {\"openai\": \"https://api.minimax.io/v1\"},\n    \"cn\": {\n        \"openai\": \"https://api.minimaxi.com/v1\",\n    },\n}\n"
+	checkCalled(t, []calledCase{
+		{"table behind a getter", one("a.py", table+"def get_base_url(p):\n    return ENDPOINTS[os.getenv(\"REGION\", \"cn\")][p]\n"), "minimax"},
+		{"table in a request", one("a.ts", "const HOSTS: Record<string, string> = {\n  search: \"https://google.serper.dev\",\n};\nawait fetch(`${HOSTS[kind]}/search`, { method: \"POST\", body });\n"), "serper"},
+		{"ternary", one("a.ts", "const HOST_A = \"https://api.moonshot.ai\";\nexport async function ask(key: string, host: string) {\n  const def = key.startsWith(\"x\") ? OTHER : HOST_A;\n  const base = host || def;\n  return fetch(base + \"/v1/chat/completions\", { method: \"POST\", body });\n}\n"), "moonshot"},
+		{"host without a scheme", one("a.ts", "export async function speak(access: A) {\n  let host = (access.apiHost || \"api.elevenlabs.io\").trim();\n  return fetch(`https://${host}/v1/text-to-speech/x`, { method: \"POST\", body });\n}\n"), "elevenlabs"},
+		{"unwrap_or", one("src/a.rs", "pub fn create(cfg: &Config) -> E {\n    Engine::create(\n        cfg.api_endpoint\n            .as_deref()\n            .unwrap_or(\"https://api.voyageai.com/v1\"),\n    )\n}\n"), "voyage"},
+		{"unwrap_or in a request", one("src/a.rs", "async fn f(target: Option<&str>) {\n    client.post(target.unwrap_or(\"https://google.serper.dev/search\")).send().await;\n}\n"), "serper"},
+
+		{"table shown in a menu", one("a.tsx", "const HOSTS = {\n  search: \"https://google.serper.dev\",\n};\nexport const F = () => <Label text={HOSTS[kind]} />;\n"), ""},
+		{"table used to compare", one("a.py", table+"if url == ENDPOINTS[region][p]:\n    print(url)\n"), ""},
+		{"docs links in a table", one("a.ts", "const P = {\n  a: {\n    docsUrl: \"https://google.serper.dev/docs\",\n  },\n};\nawait fetch(P[kind], { method: \"POST\" });\n"), ""},
+		{"ternary for a label", one("a.tsx", "const HOST_A = \"https://api.moonshot.ai\";\nconst text = custom ? \"custom\" : HOST_A;\nexport const F = () => <p>{text}</p>;\n"), ""},
+		{"bracketed host in a label", one("a.tsx", "const shown = (cfg.name || \"api.elevenlabs.io\").trim();\nexport const F = () => <p>{shown}</p>;\n"), ""},
+		{"unwrap_or for a message", one("src/a.rs", "fn f(label: Option<&str>) {\n    println!(\"{}\", label.unwrap_or(\"https://api.voyageai.com/v1\"));\n}\n"), ""},
+		{"localhost table", one("a.ts", "const HOSTS = {\n  a: \"http://localhost:8080\",\n};\nawait fetch(HOSTS[kind], { method: \"POST\", body });\n"), ""},
+	})
+}
+
+func TestRubyLLMBase(t *testing.T) {
+	conf := func(base string) map[string]string {
+		return one("a.rb", "require \"ruby_llm\"\nRubyLLM.configure do |config|\n  config.openai_api_key = ENV[\"K\"]\n"+base+"end\nRubyLLM.chat.ask(q)\n")
+	}
+	checkCalled(t, []calledCase{
+		{"local server", conf("  config.openai_api_base = \"http://localhost:8080/v1\"\n"), "local"},
+		{"another vendor", conf("  config.openai_api_base = \"https://api.groq.com/openai/v1\"\n"), "groq"},
+		{"none", conf(""), "openai"},
+		{"commented out", conf("  # config.openai_api_base = \"http://localhost:8080/v1\"\n"), "openai"},
+		{"from the environment", conf("  config.openai_api_base = ENV[\"OPENAI_API_BASE\"]\n"), "openai"},
+		{"in development only", conf("  config.openai_api_base = \"http://localhost:8080/v1\" if Rails.env.development?\n"), "openai"},
+		{"another provider's base", conf("  config.ollama_api_base = \"http://localhost:11434/v1\"\n"), "ollama,openai"},
+	})
+}
+
+func TestLaravelOpenAIBaseURL(t *testing.T) {
+	const env = "OPENAI_API_KEY=\nOPENAI_BASE_URL=https://api.groq.com/openai/v1\n"
+	const facade = "<?php\nuse OpenAI\\Laravel\\Facades\\OpenAI;\n$r = OpenAI::responses()->create(['model' => config('m')]);\n"
+	checkCalled(t, []calledCase{
+		{"facade", map[string]string{"app/Bot.php": facade, ".env.example": env}, "groq"},
+		{"facade, no setting", map[string]string{"app/Bot.php": facade}, "openai"},
+		{"facade, setting commented out", map[string]string{"app/Bot.php": facade, ".env.example": "# OPENAI_BASE_URL=https://api.groq.com/openai/v1\n"}, "openai"},
+		{"plain client", map[string]string{"app/Bot.php": "<?php\n$c = OpenAI::client($key);\n$c->responses()->create([]);\n", ".env.example": env}, "openai"},
+	})
+}
+
+func TestGoModelNameIsNoCall(t *testing.T) {
+	checkCalled(t, []calledCase{
+		{"azure", one("m.go", "package m\n\nimport (\n\t\"github.com/openai/openai-go/v2\"\n\t\"github.com/openai/openai-go/v2/azure\"\n)\n\nfunc f() {\n\tc := openai.NewClient(azure.WithEndpoint(e, v), azure.WithAPIKey(k))\n\tc.Chat.Completions.New(ctx, openai.ChatCompletionNewParams{Model: openai.ChatModel(\"my-deployment\")})\n}\n"), "azure-openai"},
+		{"bedrock", one("m.go", "package m\n\nimport (\n\t\"github.com/openai/openai-go/v4\"\n\t\"github.com/openai/openai-go/v4/bedrock\"\n)\n\nfunc f() {\n\tc, _ := bedrock.NewClient(ctx, bedrock.Config{AWSRegion: \"us-west-2\"})\n\tc.Responses.New(ctx, responses.ResponseNewParams{Model: openai.ChatModel(\"openai.gpt-5.4\")})\n}\n"), "bedrock"},
+		{"openai", one("m.go", "package m\n\nimport \"github.com/openai/openai-go/v2\"\n\nfunc f() {\n\tc := openai.NewClient()\n\tc.Chat.Completions.New(ctx, openai.ChatCompletionNewParams{Model: openai.ChatModel(\"gpt-5\")})\n}\n"), "openai"},
+	})
+}
+
+// A file near the 512 KB limit that repeats one line. Rules that read the
+// whole file again on every line took 37, 10 and 93 seconds here; now all three
+// take half a second, or 9 with the race detector. The limit leaves room for a
+// slow CI machine.
+func TestRepeatedLinesAreFast(t *testing.T) {
+	start := time.Now()
+	for _, files := range []map[string]string{
+		one("a.go", "package x\nimport \"github.com/openai/openai-go\"\n"+strings.Repeat("c := openai.NewClient(opts...)\n", 16000)),
+		one("a.ts", "import { openai } from \"@ai-sdk/openai\";\n"+strings.Repeat("openai(\"gpt-4o\");\n", 26000)),
+		one("a.py", "from openai import OpenAI\n"+strings.Repeat("c = OpenAI(api_key=k)\n", 22000)),
+	} {
+		scanTree(t, files)
+	}
+	if d := time.Since(start); d > 45*time.Second {
+		t.Errorf("took %v, want under 45s", d.Round(time.Second))
+	}
+}
+
+func TestScanContextCancel(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "a.go", "package x\nimport \"github.com/openai/openai-go\"\n"+strings.Repeat("c := openai.NewClient(opts...)\n", 16000))
+	ctx, cancel := context.WithCancel(context.Background())
+	if inv, err := ScanContext(ctx, root, nil, nil); err != nil || len(inv.Providers) == 0 {
+		t.Fatalf("live context: %v, %v", inv, err)
+	}
+	cancel()
+	// The loop over a file's lines stops by itself, not only the walk.
+	if out, _ := scanFile(ctx, "a.go", "go", []string{"package x", "import \"github.com/openai/openai-go\"", "c := openai.NewClient()"}); len(out) != 0 {
+		t.Errorf("scanFile went on after the cancel: %v", out)
+	}
+	if inv, err := ScanContext(ctx, root, nil, nil); inv != nil || !errors.Is(err, context.Canceled) {
+		t.Errorf("cancelled: %v, %v", inv, err)
+	}
+}

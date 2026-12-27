@@ -36,8 +36,8 @@ var (
 
 // libClients: which of the rules below a file switches on.
 type libClients struct {
-	cs, php, strands, adk, mem0, mem0Cfg bool
-	strandsCls                           map[string]string // OpenAIModel -> openai
+	cs, php, phpLaravel, strands, adk, mem0, mem0Cfg bool
+	strandsCls                                       map[string]string // OpenAIModel -> openai
 }
 
 func libClientsOf(rel, joined string) (c libClients) {
@@ -46,6 +46,7 @@ func libClientsOf(rel, joined string) (c libClients) {
 		c.cs = csUsingRe.MatchString(joined) && !csAzureRe.MatchString(joined)
 	case ".php":
 		c.php = strings.Contains(joined, "OpenAI::")
+		c.phpLaravel = strings.Contains(joined, `OpenAI\Laravel\Facades\OpenAI`)
 	case ".py", ".ipynb":
 		c.strands = strandsRe.MatchString(joined)
 		c.adk = adkRe.MatchString(joined)
@@ -109,7 +110,11 @@ func (c libClients) find(line string, lines []string, i int, f func(kind, prov, 
 					return out
 				}
 			}
-			emit(m[2], id, match)
+			// The Laravel package reads OPENAI_BASE_URL. OpenAI::client() of the plain
+			// package does not.
+			if v := emit(m[2], id, match); v != nil && c.phpLaravel && !strings.HasPrefix(line[m[2]:m[3]], "client") && !strings.HasPrefix(line[m[2]:m[3]], "factory") {
+				v.defEP = "openai"
+			}
 		}
 	}
 	for name, id := range c.strandsCls {
@@ -142,6 +147,25 @@ func (c libClients) find(line string, lines []string, i int, f func(kind, prov, 
 		}
 	}
 	return out
+}
+
+var (
+	awsClientRe  = regexp.MustCompile(`\b(?:create_)?client\(`)
+	awsServiceRe = regexp.MustCompile(`^\(\s*["']([\w-]+)["']|\bservice_name\s*=\s*["']([\w-]+)["']`)
+)
+
+// awsClient: a boto3, aioboto3 or aiobotocore client made on line i, written
+// the short way the vendor table knows (client("bedrock-runtime"), wherever
+// its arguments name the service: on a line below, or after another argument.
+func awsClient(lines []string, i int, line string) string {
+	loc := awsClientRe.FindStringIndex(line)
+	if loc == nil || inText(line[:loc[0]]) {
+		return ""
+	}
+	if m := awsServiceRe.FindStringSubmatch(window(lines, i, loc[1]-1)); m != nil {
+		return `client("` + m[1] + m[2] + `"`
+	}
+	return ""
 }
 
 // statement: line i up to the line that ends with ";", at most 15 lines.

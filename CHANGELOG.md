@@ -4,6 +4,34 @@ All notable changes to Diasso Scan, called ai-inventory before v0.4.0. Versions 
 
 ## Unreleased
 
+## v0.5.22 (2026-12-28)
+
+Mostly wrong rows this time. If you use Bedrock from Python, or PHP, run it again.
+
+Vendors it missed:
+
+- A request split over several lines counts now, so `client` and then `.post("https://api.openai.com/...")` on the next line. That's in Rust, JavaScript, Kotlin, Go and Ruby. Before, you only got a mention.
+- PHP requests count: `curl_init`, `CURLOPT_URL`, `wp_remote_post`, Laravel's `Http::` and Guzzle's `->post`. So do OkHttp's `.url()`, Go resty and Ruby's `Net::HTTP.post`.
+- `boto3.client(` with `"bedrock-runtime"` on the next line is Amazon Bedrock. It was missing from the report before. `service_name=`, sessions, aioboto3 and aiobotocore work too.
+- A vendor URL that a function in the same file returns counts when a request uses it, like `fetch(runtimeUrl(region))`.
+- Default addresses are found in four more places: a table of URLs, a constant picked by `a ? b : c`, a host in brackets with the scheme left off, and Rust's `api_endpoint.unwrap_or("https://...")`.
+
+Vendors it got wrong:
+
+- `OpenAI(provider=vertex(...))` is Google Vertex AI. We listed it as OpenAI.
+- If your repo has its own Python package called `groq`, it's not read as the Groq SDK any more (same for other vendor names). If the SDK is in your dependencies, it still is.
+- Helpers like `openai.NotGiven()`, `toFile()` and `zodResponseFormat()` don't add an OpenAI row to an app that only uses Azure OpenAI. Same for Anthropic's helpers next to a Bedrock client.
+- A Go OpenAI client that points somewhere else, say Groq or Bedrock, is followed when the address is built with `fmt.Sprintf`, comes from a variable or is set in both branches of an `if`. A model name like `openai.ChatModel("my-deployment")` isn't a call either.
+- `OPENAI_BASE_URL` in an env template only counts for the package it sits in and the ones below it.
+- `<name>.cognitiveservices.azure.com` is shared by all of Azure's AI services. It's Azure OpenAI only with an `/openai/` path or an OpenAI client near it.
+- RubyLLM's `config.openai_api_base` and `OPENAI_BASE_URL` in the Laravel package are read, so a local server isn't listed as OpenAI.
+
+Also:
+
+- Some big files were very slow. One with the same client line thousands of times took up to a minute and a half, and now it's a second or two.
+- `docs/other-ci.md` shows the setup for Bitbucket Pipelines, Azure DevOps, Jenkins and CircleCI.
+- You can download the signed build provenance of each release as `diasso-scan.intoto.jsonl`.
+
 ## v0.5.21 (2026-12-28)
 
 Update if your code holds MCP server URLs with a key in them. Earlier versions copied up to 60 characters of such a URL into `ai-subprocessors.json` and `ai-questionnaire-draft.md`, so a key in the path or the query could end up in a report. If you shared one of those files, search it for `://` and replace any key you find. Nothing was sent anywhere: the scan runs on your machine.

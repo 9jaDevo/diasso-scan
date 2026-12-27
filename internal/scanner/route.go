@@ -40,7 +40,7 @@ var (
 	azureTypeRe     = regexp.MustCompile(`\bapi_type["']?\s*(?:=>|[:=])\s*(?::azure\b|["']azure)`)
 	heliconeRe      = regexp.MustCompile(`https?://(oai|anthropic)\.(?:helicone\.ai|hconeai\.com)`)
 	spreadArgRe     = regexp.MustCompile(`(?:\*\*|\.\.\.)\s*([A-Za-z_$][\w$]*)\s*[,)}]|^\(\s*([A-Za-z_$][\w$]*)\s*\)`)
-	goBaseOptRe     = regexp.MustCompile(`\boption\.WithBaseURL\(\s*(\w+|"[^"]*")\s*\)`)
+	goBaseOptRe     = regexp.MustCompile(`\boption\.WithBaseURL\(`)
 	goAssignRe      = regexp.MustCompile(`^\s*(?:var\s+)?(\w+)\s*(?::=|=)\s*$`)
 	liteProviderRe  = regexp.MustCompile(`\bcustom_llm_provider\s*=\s*["'](\w+)["']`)
 	gatewayModelRe  = regexp.MustCompile("\\bmodel\\s*:\\s*[\"'`][a-z][\\w-]*/[\\w.:-]+[\"'`]")
@@ -167,29 +167,140 @@ func moduleBase(lines []string) string {
 	return base
 }
 
+// goOptCloud: the cloud whose option package builds an argument in opts, as in
+// openai.NewClient(bedrock.WithRegion(...)), or "".
+func goOptCloud(opts string, sdk map[string]string) string {
+	for _, o := range goCloudOptRe.FindAllStringSubmatch(opts, -1) {
+		if goCloud[sdk[o[1]]] {
+			return sdk[o[1]]
+		}
+	}
+	return ""
+}
+
 // goBase: the base URL a Go OpenAI / Anthropic client is given: an option in
 // its arguments (option.WithBaseURL("...")), or, for go-openai, the BaseURL
-// field of the config built on this line. A name is looked up in the file.
-func goBase(opts, last, pre string, lines []string) string {
-	v := ""
-	if m := goBaseOptRe.FindStringSubmatch(opts); m != nil {
-		v = m[1]
-	} else if a := goAssignRe.FindStringSubmatch(pre); a != nil && last == "DefaultConfig" {
-		set := regexp.MustCompile(`^\s*` + regexp.QuoteMeta(a[1]) + `\.BaseURL\s*=\s*(\w+|"[^"]*")\s*$`)
-		for i, l := range lines {
-			if m := set.FindStringSubmatch(l); m != nil {
-				if i > 0 && condRe.MatchString(lines[i-1]) {
-					return "" // if base != "" { cfg.BaseURL = base }
+// field of the config built on line i. A name is looked up in the file.
+func goBase(opts, last, pre string, lines []string, i int) string {
+	if loc := goBaseOptRe.FindStringIndex(opts); loc != nil {
+		return goBaseValue(argValue(opts[loc[1]:]), lines, i)
+	}
+	if a := goAssignRe.FindStringSubmatch(pre); a != nil && last == "DefaultConfig" {
+		return goConfigBase(a[1], lines, i)
+	}
+	return ""
+}
+
+// goConfigBase: the address that the function around line i sets on the
+// go-openai config cfg, built on that line. An address set behind an if counts
+// only when every branch, the else included, sets one: otherwise the config
+// may keep OpenAI's own. Branches that disagree give the first literal, and
+// the others are listed as endpoints. ponytail: 200 lines, gofmt's indentation, no
+// switch, and a config handed to another function is not followed.
+func goConfigBase(cfg string, lines []string, i int) string {
+	set := regexp.MustCompile(`^\s*` + regexp.QuoteMeta(cfg) + `\.BaseURL\s*=\s*(.+)$`)
+	ind := indentOf(lines[i])
+	end := i + 1
+	for end < min(len(lines), i+200) && !(strings.HasPrefix(lines[end], "}") || strings.HasPrefix(lines[end], "func ")) {
+		end++
+	}
+	base := ""
+	chain, all, hasElse := "", true, false // the if chain being read: its first address, whether each branch so far set one, a final else
+	branch := false
+	for j := i + 1; j < end; j++ {
+		l := lines[j]
+		t := strings.TrimSpace(l)
+		if t == "" {
+			continue
+		}
+		if indentOf(l) <= ind {
+			switch {
+			case strings.HasPrefix(t, "if "):
+				chain, all, hasElse, branch = "", true, false, false
+			case strings.HasPrefix(t, "} else"):
+				all, branch = all && branch, false
+				hasElse = !strings.HasPrefix(t, "} else if")
+			case t == "}":
+				if all && branch && hasElse && chain != "" {
+					base = chain
 				}
-				v = m[1]
+				chain = ""
 			}
 		}
-	}
-	if v == "" || v[0] == '"' {
-		if v == "" {
-			return ""
+		m := set.FindStringSubmatch(l)
+		if m == nil {
+			continue
 		}
+		v := goBaseValue(m[1], lines, j)
+		if indentOf(l) <= ind {
+			base = v // on every path
+			continue
+		}
+		branch = branch || indentOf(l) == ind+1 || strings.HasPrefix(l, " ")
+		if chain == "" {
+			chain = v
+		}
+	}
+	return base
+}
+
+// goBaseValue: a base URL expression near line i as a constructor argument: a
+// literal, alone or in fmt.Sprintf(...), or a name that the function around
+// the line or the file's constants set to one; "" when the file does not say.
+func goBaseValue(v string, lines []string, i int) string {
+	if strings.Contains(v, "://") {
 		return "base_url=" + v
 	}
+	if v = strings.TrimSpace(v); !identRe.MatchString(v) {
+		return ""
+	}
+	set := regexp.MustCompile(`^\s*(?:var\s+)?` + v + `(?:\s+string)?\s*:?=\s*(.*://.*)$`)
+	for k := i; k >= max(0, i-200) && !strings.HasPrefix(lines[k], "func "); k-- {
+		if m := set.FindStringSubmatch(lines[k]); m != nil {
+			return "base_url=" + m[1]
+		}
+	}
 	return constBase("base_url="+v+")", lines)
+}
+
+// Azure gives every AI service of an account one host,
+// <name>.cognitiveservices.azure.com: Azure OpenAI answers there, and so do
+// Document Intelligence, Speech and Vision.
+var (
+	azureSharedRe = regexp.MustCompile(`(?i)^[a-z0-9*-]+\.cognitiveservices\.azure\.com$`)
+	azurePathRe   = regexp.MustCompile(`(?i)^/(?:(openai)|(formrecognizer|documentintelligence)|(computervision|vision)|[a-z])`)
+	// azureOtherRe: a client or import of one of the other services.
+	azureOtherRe = regexp.MustCompile(`DocumentIntelligence|DocumentAnalysis|FormRecognizer|(?i:\bformrecognizer\b|\bdocument[._-]?intelligence)|\bSpeech(?:Translation)?Config\b|\b(?:Speech|ImageAnalysis|ComputerVision|ContentSafety|TextAnalytics|TextTranslation|Face)\w*Client\b|(?i:cognitiveservices[./-](?:speech|vision))`)
+	azureOpenRe  = regexp.MustCompile(`(?i)openai`)
+)
+
+// azureShared: whose service a URL on that shared host on line i calls: by its
+// path, else by the closest client named at most 8 lines above, else by the
+// only one of them that the file names (hasOther, hasOpen). sure false: the file names both or
+// neither, so Azure OpenAI is a mention only. id "": another Azure service.
+func azureShared(urlPath string, lines []string, i int, hasOther, hasOpen func() bool) (id string, sure bool) {
+	if m := azurePathRe.FindStringSubmatch(urlPath); m != nil {
+		switch {
+		case m[1] != "":
+			return "azure-openai", true
+		case m[2] != "":
+			return "azure-docintel", true
+		case m[3] != "":
+			return "azure-vision", true
+		}
+		return "", true
+	}
+	for j := i; j >= max(0, i-8); j-- {
+		if azureOtherRe.MatchString(lines[j]) {
+			return "", true
+		}
+		if azureOpenRe.MatchString(lines[j]) {
+			return "azure-openai", true
+		}
+	}
+	other, open := hasOther(), hasOpen()
+	if other && !open {
+		return "", true
+	}
+	return "azure-openai", open && !other
 }

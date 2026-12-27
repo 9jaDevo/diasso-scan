@@ -9,6 +9,7 @@ package scanner
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -17,6 +18,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -73,6 +75,7 @@ type Finding struct {
 	factory   string   // call: its receiver came from this function, imported from the repo's own code (clientFor)
 	sdkResp   bool     // vendor-call: AI SDK openai("model") with no store setting in the file (Responses API from @ai-sdk/openai 2.x)
 	own       string   // vendor-call: the class is imported from the repo's own code (kept only if a "wrap-class" of that name exists)
+	pkg       string   // sdk-base: the folder of the package the setting belongs to (packageDir)
 	local     bool     // import: the file builds only a local store of this vendor (Milvus Lite, embedded Qdrant)
 }
 
@@ -168,6 +171,21 @@ func isPackageRoot(dir string) bool {
 		}
 	}
 	return false
+}
+
+// packageDir: the closest folder at or above dir (relative to root) that holds
+// a package manifest, "." when there is none below the root.
+func packageDir(root, dir string) string {
+	for ; dir != "."; dir = path.Dir(dir) {
+		abs := filepath.Join(root, dir)
+		if isPackageRoot(abs) {
+			break
+		}
+		if _, err := os.Stat(filepath.Join(abs, "requirements.txt")); err == nil {
+			break
+		}
+	}
+	return dir
 }
 
 // isTestFile: test sources, Storybook stories and model price / cost tables
@@ -552,6 +570,13 @@ func Scan(root string, ignore []string) (*Inventory, error) {
 // ScanProgress is Scan that also counts, in files, every file the walk
 // visits, so a caller can report progress on a large repo. files may be nil.
 func ScanProgress(root string, ignore []string, files *atomic.Int64) (*Inventory, error) {
+	return ScanContext(context.Background(), root, ignore, files)
+}
+
+// ScanContext is ScanProgress that stops when ctx is done and then returns
+// ctx.Err() and no inventory. ctx is checked before every file and every 256
+// lines inside one.
+func ScanContext(ctx context.Context, root string, ignore []string, files *atomic.Int64) (*Inventory, error) {
 	if files == nil {
 		files = new(atomic.Int64)
 	}
@@ -596,6 +621,9 @@ func ScanProgress(root string, ignore []string, files *atomic.Int64) (*Inventory
 		return rel + ": unreadable (" + why + ")"
 	}
 	work := func(sl *slot) {
+		if ctx.Err() != nil {
+			return
+		}
 		rel, kind := sl.rel, sl.kind
 		data, err := os.ReadFile(sl.p)
 		if err != nil {
@@ -627,7 +655,7 @@ func ScanProgress(root string, ignore []string, files *atomic.Int64) (*Inventory
 				return
 			}
 		}
-		fs, cut := scanFile(rel, kind, lines)
+		fs, cut := scanFile(ctx, rel, kind, lines)
 		if cut {
 			sl.sized++
 			sl.notes = append(sl.notes, rel+": cut short (more than "+strconv.Itoa(maxPerFile)+" findings or "+strconv.Itoa(maxCallsPerFn)+" AI call sites)")
@@ -660,6 +688,9 @@ func ScanProgress(root string, ignore []string, files *atomic.Int64) (*Inventory
 		}()
 	}
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		rel, _ := filepath.Rel(root, p)
 		rel = filepath.ToSlash(rel)
 		if err != nil {
@@ -727,10 +758,14 @@ func ScanProgress(root string, ignore []string, files *atomic.Int64) (*Inventory
 	})
 	close(jobs)
 	wg.Wait()
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	if err != nil {
 		return nil, err
 	}
 	n, code, binary, unreadable, sized := 0, 0, 0, 0, 0
+	pkgs, setup := map[string]bool{}, "" // dropLocalPkgs
 	for _, sl := range slots {
 		if sl.repo != nil {
 			all = append(all, *sl.repo)
@@ -755,11 +790,21 @@ func ScanProgress(root string, ignore []string, files *atomic.Int64) (*Inventory
 			code++
 		}
 		sized += sl.sized
+		if sl.name == "__init__.py" {
+			pkgs[path.Dir(sl.rel)] = true
+		} else if sl.name == "setup.py" {
+			setup += string(sl.meta)
+		}
 		if sl.env != nil {
 			envValues(sl.env, secrets, sl.tmpl)
 		}
 		if sl.meta != nil {
 			ownMeta(sl.name, sl.rel, sl.meta, own)
+		}
+		for i := range sl.fs {
+			if sl.fs[i].Kind == "sdk-base" {
+				sl.fs[i].pkg = packageDir(root, path.Dir(sl.rel))
+			}
 		}
 		all = append(all, sl.fs...)
 	}
@@ -777,7 +822,7 @@ func ScanProgress(root string, ignore []string, files *atomic.Int64) (*Inventory
 		}
 	}
 	all = kept
-	inv.Findings = resolve(scrub(springAuto(own.drop(all)), secrets))
+	inv.Findings = resolve(scrub(springAuto(own.drop(dropLocalPkgs(all, pkgs, setup))), secrets))
 	inv.Providers = summarize(inv.Findings)
 	for i, p := range inv.Providers {
 		if own.vendor(p.ID) {
@@ -1093,7 +1138,7 @@ func jsonStringsOutside(s string) []bool {
 }
 
 // scanFile returns the file's findings; cut reports that maxPerFile was hit.
-func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
+func scanFile(ctx context.Context, rel, kind string, raw []string) (out []Finding, cut bool) {
 	code := kind == "py" || kind == "js" || kind == "go" || kind == "rb" || kind == "rs"
 	localIDs := map[string]bool{} // vector DBs built only as a local store in this file (Z1)
 	// Comments and docstrings are not evidence: "# TODO zero_data_retention=True",
@@ -1209,11 +1254,11 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 	liteFile, aiSDKFile, aiFile := false, false, false // imports litellm / crewai / dspy; the "ai" package; an AI-named module
 	agentSDKFile := false                              // imports the Claude Agent SDK
 	genaiFile := genaiEnvRe.MatchString(strings.Join(bind, "\n"))
-	bifrostFile := false                                 // Go: imports Bifrost's provider constants (bench run 9 X16)
-	piFile := false                                      // JS: imports the pi-ai LLM library (field test 1219 #2)
-	agentsFile := kind == "py" && agentsPyFile(bind)     // uses the OpenAI Agents SDK
-	parallelFile := kind == "py" && parallelPyFile(bind) // uses the Parallel Python SDK
-	rbLLMFile := kind == "rb" && rbLLMFileRe.MatchString(strings.Join(lines, "\n"))
+	bifrostFile := false                                                          // Go: imports Bifrost's provider constants (bench run 9 X16)
+	piFile := false                                                               // JS: imports the pi-ai LLM library (field test 1219 #2)
+	agentsFile := kind == "py" && agentsPyFile(bind)                              // uses the OpenAI Agents SDK
+	parallelFile := kind == "py" && parallelPyFile(bind)                          // uses the Parallel Python SDK
+	rbLLMFile := kind == "rb" && rbLLMFileRe.MatchString(strings.Join(raw, "\n")) // a comment may be the only place that says so
 	var rsUses map[string]bool
 	if kind == "rs" {
 		rsUses = rustUses(lines)
@@ -1291,6 +1336,29 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 	// literals blanked; its literals hold no quote, so they are in the line.)
 	joined := strings.Join(lines, "\n")
 	jlow := foldLine(joined)
+	// What a rule asks of the whole file is worked out once, on first use: asked
+	// again on every line, a 500 KB file of client calls took half a minute.
+	inFile := func(re *regexp.Regexp) func() bool {
+		return sync.OnceValue(func() bool { return re.MatchString(joined) })
+	}
+	hasCloudClient, goOpenAIBedrock := inFile(cloudClientRe), inFile(goOpenAIBedrockRe)
+	azureOther, azureOpen := inFile(azureOtherRe), inFile(azureOpenRe)
+	storesSet, aiOpenAI := inFile(storeSetRe), sync.OnceValue(func() bool { return aiSDKOpenAI(lines) })
+	envLines := sync.OnceValue(func() (out []string) {
+		for _, l := range lines {
+			if envRefRe.MatchString(l) {
+				out = append(out, l)
+			}
+		}
+		return out
+	})
+	goFileCloud := sync.OnceValue(func() string { return goOptCloud(joined, sdk) })
+	goFileBase := sync.OnceValue(func() string { // the first option.WithBaseURL(...) of the file
+		if loc := goBaseOptRe.FindStringIndex(joined); loc != nil {
+			return joined[loc[0]:min(len(joined), loc[1]+400)]
+		}
+		return ""
+	})
 	var libs libClients
 	if code {
 		libs = libClientsOf(rel, joined)
@@ -1328,6 +1396,9 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 		}
 	}
 	for i, line := range lines {
+		if i%256 == 0 && ctx.Err() != nil {
+			return nil, false // the scan was cancelled: ScanContext drops everything
+		}
 		if len(out) >= maxPerFile || calls >= maxCallsPerFn {
 			cut = true
 			break
@@ -1497,7 +1568,7 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 				}
 			}
 		case "rb":
-			out = append(out, rubyFindings(line, rbLLMFile, f)...)
+			out = append(out, rubyFindings(line, lines, i, rbLLMFile, f)...)
 			// A vendor-named provider class (Zammad's AI::Provider::Azure < AI::Provider,
 			// Discourse AI's Cohere < Base) in an AI provider folder: the app sends to
 			// that vendor at an address and key the admin configures (#41, #48).
@@ -1611,6 +1682,12 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 			if id == "" {
 				id = pathVendor(h + m[3])
 			}
+			sure := true
+			if azureSharedRe.MatchString(h) {
+				if id, sure = azureShared(m[3], lines, i, azureOther, azureOpen); id == "" {
+					continue
+				}
+			}
 			// A consumer web host (claude.ai, chatgpt.com) counts only as a request
 			// URL, never through a url: key in a listing (QA T5). Nor does a
 			// vendor's bare site root (url: 'https://metaso.cn/' in a mini-app
@@ -1631,6 +1708,9 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 			}
 			if cs && !sent && code && id != "" && !webHost(h) && returnRe.MatchString(tline[:mi[0]]) && urlGetter(lines, i) {
 				sent = true // AIProvider::Groq => Ok("https://api.groq.com/..."), in fn get_base_url
+			}
+			if cs && !sent && code && id != "" && !webHost(h) && (returnedAndSent(lines, i, valuePrefix(tline, mi[0])) || tableSent(lines, i, valuePrefix(tline, mi[0]))) {
+				sent = true // fetch(runtimeUrl(region)), with runtimeUrl returning this URL; fetch(HOSTS[name])
 			}
 			if cs && !sent {
 				name = assignedName(lines, i, tline, mi[0])
@@ -1691,6 +1771,9 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 				}
 				if site {
 					e.Kind, e.site = "host", true
+				}
+				if !sure {
+					e.Kind, e.assign = "host", ""
 				}
 				// A stub request with a placeholder key ('Token YOUR_API_KEY', big-AGI #45) sends nothing real.
 				// mi indexes tline, where x0tmpl can make the line longer than lines[i]
@@ -1778,10 +1861,17 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 					add(&out, o)
 				}
 			}
-			if id, _ := matchHost(strings.ToLower(lit)); id != "" && !hosts[strings.ToLower(lit)] {
+			id, _ := matchHost(strings.ToLower(lit))
+			sure := true
+			if azureSharedRe.MatchString(lit) {
+				id, sure = azureShared("", lines, i, azureOther, azureOpen)
+			}
+			if id != "" && !hosts[strings.ToLower(lit)] {
 				hosts[strings.ToLower(lit)] = true
 				e := f("host", id, strings.ToLower(lit))
-				if canSend && sentAt(lines, i, line, litAt[li], true) {
+				if !sure {
+					// stays a mention
+				} else if canSend && sentAt(lines, i, line, litAt[li], true) {
 					e.Kind = "endpoint"
 				} else if canSend {
 					if e.assign = assignedName(lines, i, line, litAt[li]); e.assign != "" {
@@ -1804,11 +1894,21 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 		// Vendor-specific constructors (one finding per provider per line).
 		vseen := map[string]bool{}
 		var vmatch []string // vendor-call texts on this line
+		aws := ""
+		if kind == "py" {
+			aws = awsClient(lines, i, line)
+		}
 		for _, vc := range fileVC {
-			if !vc.hint.may(line, low) {
+			if !vc.hint.may(line, low) && (aws == "" || !vc.hint.may(aws, foldLine(aws))) {
 				continue
 			}
-			if loc := vc.re.FindStringIndex(line); loc != nil && !vseen[vc.id] {
+			loc := vc.re.FindStringIndex(line)
+			if loc == nil && aws != "" && !vseen[vc.id] && vc.re.MatchString(aws) {
+				vseen[vc.id] = true
+				add(&out, f("vendor-call", vc.id, aws))
+				continue
+			}
+			if loc != nil && !vseen[vc.id] {
 				if kind == "go" && (declRe.MatchString(line[:loc[0]]) || methodDeclRe.MatchString(line[:loc[0]])) || fnDeclRe.MatchString(line[:loc[0]]) || strings.HasSuffix(strings.TrimRight(line[:loc[0]], " "), "class") {
 					continue // class BedrockModel(models.Model), public record ElasticsearchVectorStore(...), function OpenAI(props) (Dub's SVG icon): the app declares its own type or function
 				}
@@ -1846,7 +1946,7 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 					if _, _, set, _ := baseURL(w); !set && placeholderKey(w) {
 						continue // a stub client with a placeholder key (#45); with a base URL, W1 (sdkRedirect) decides
 					}
-					v.byok = keyPassedIn(w, lines)
+					v.byok = keyPassedIn(w, envLines())
 					if vc.id == "google-gemini" {
 						if vertexRedirRe.MatchString(w) {
 							continue // vertexai=True: read as Vertex AI
@@ -1937,7 +2037,7 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 				if !set && placeholderKey(w) {
 					continue // OpenAI({ apiKey: 'unused' }) with no base URL: a stub (#45); with one, W1 redirects it
 				}
-				byok := keyPassedIn(w, lines)
+				byok := keyPassedIn(w, envLines())
 				if optional && name != "OpenAILike" && name != "createOpenAICompatible" {
 					// createAnthropic({ baseURL: process.env.X }): the SDK's own
 					// vendor unless the setting is present.
@@ -2059,7 +2159,7 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 				if to == "" && multiCloudSDK[id] {
 					to = cloudClass(last)
 				}
-				if to == "" && multiCloudSDK[id] && !clientNameRe.MatchString(last) && cloudClientRe.MatchString(joined) {
+				if to == "" && multiCloudSDK[id] && !clientNameRe.MatchString(last) && hasCloudClient() {
 					continue // ChatMessage(...), client.WithAwsRegion(...) next to a cloud client: a value for it
 				}
 				if to != "" { // the SDK's own client class for a cloud
@@ -2083,8 +2183,8 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 				if (last == "AnthropicModel" || last == "AnthropicProvider" || strings.HasPrefix(last, "OpenAI")) && handedClient(w, lines) {
 					continue // Pydantic AI: the client or provider handed in says where it goes, and is read on its own line
 				}
-				if id == "openai" && last == "bedrock" {
-					continue // openai/providers/bedrock: an argument of OpenAI(provider=...), read there (bedrockArgRe)
+				if id == "openai" && (last == "bedrock" || last == "vertex") {
+					continue // openai/providers/bedrock, .../vertex: an argument of OpenAI(provider=...), read there (bedrockArgRe)
 				}
 				// A Google client switched to Vertex AI by an argument that is too
 				// plain a name to count anywhere else (Haystack api="vertex",
@@ -2097,7 +2197,7 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 				}
 				// A tracing wrapper of a carrier class (new OpenAI({ posthog }) from @posthog/ai/openai) is that tracer's call too.
 				if (redirectCtor[last] || carrierAs[last] != "") && kindOf(id) != "observability" || vseen[id] || strings.Contains(strings.Join(vmatch, " "), line[m[2]:m[3]]) || (id == "google-gemini" && vertexRedirRe.MatchString(w)) || strings.Contains(chain, ".tools.") ||
-					errClassRe.MatchString(last) || configObject(line[m[2]:m[3]], chain) || localStore(id, w) || inText(line[:m[0]]) {
+					errClassRe.MatchString(last) || sdkValueRe.MatchString(last) || configObject(line[m[2]:m[3]], chain) || localStore(id, w) || inText(line[:m[0]]) {
 					if localStore(id, w) && !envRefRe.MatchString(w) { // an env URI with a Lite default may be cloud
 						localIDs[id] = true
 					}
@@ -2110,22 +2210,24 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 				v := f("vendor-call", id, shorten(chain)+"()")
 				if kind == "go" && (id == "openai" || id == "anthropic") && last == "NewClient" {
 					v.defEP = id
-					opts := w
+					cloud := ""
 					if strings.Contains(w, "...") { // NewClient(opts...), with opts filled above (fabric's Vertex plugin)
-						opts = strings.Join(lines, "\n")
+						cloud = goFileCloud()
+					} else {
+						cloud = goOptCloud(w, sdk)
 					}
-					for _, o := range goCloudOptRe.FindAllStringSubmatch(opts, -1) { // openai.NewClient(bedrock.WithRegion(...)): the option package picks the cloud
-						if goCloud[sdk[o[1]]] {
-							v.Provider, v.carrier, v.defEP = sdk[o[1]], id, ""
-							vseen[v.Provider] = true
-							break
-						}
+					if cloud != "" {
+						v.Provider, v.carrier, v.defEP = cloud, id, ""
+						vseen[v.Provider] = true
 					}
 				}
 				if last == "NewMantleClient" { // anthropic-sdk-go/bedrock
 					v.carrier = "anthropic"
 				}
-				v.byok = keyPassedIn(w, lines)
+				if kind == "go" && id == "bedrock" && last == "NewClient" && goOpenAIBedrock() {
+					v.carrier = "openai" // the client's own calls are Bedrock's
+				}
+				v.byok = keyPassedIn(w, envLines())
 				if agentSDKFile && id == "anthropic" && (last == "query" || last == "ClaudeSDKClient") {
 					v.defEP = claudeCode
 				}
@@ -2135,9 +2237,9 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 				if kind == "go" && (id == "openai" || id == "anthropic") && v.Provider == id {
 					opts := w
 					if strings.Contains(w, "...") {
-						opts = strings.Join(lines, "\n")
+						opts = goFileBase()
 					}
-					if b := goBase(opts, last, line[:m[0]], lines); b != "" {
+					if b := goBase(opts, last, line[:m[0]], lines, i); b != "" {
 						sdkRedirect(&v, b)
 						v.defEP = ""
 						vseen[v.Provider] = true
@@ -2147,7 +2249,7 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 				// AI SDK: openai("gpt-...") is a Responses API call from @ai-sdk/openai 2.x
 				// on (resolve checks the version), openai.responses(...) always. OpenAI
 				// stores those unless store: false is set (QA F7).
-				if kind == "js" && id == "openai" && aiSDKOpenAI(lines) && !storeSetRe.MatchString(strings.Join(lines, "\n")) {
+				if kind == "js" && id == "openai" && aiOpenAI() && !storesSet() {
 					switch chain[len(line[m[2]:m[3]]):] {
 					case "":
 						v.sdkResp = true
@@ -2282,7 +2384,7 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 				}
 				// api_base="https://...": LiteLLM sends there, whatever maker the
 				// model id names (openai/ is its route to any compatible server).
-				if host, port, set, _ := baseURL(w); set && host != "" && host != "azure" && host != "bedrock" && liteTo == "" {
+				if host, port, set, _ := baseURL(w); set && host != "" && host != "azure" && host != "bedrock" && host != "vertex" && liteTo == "" {
 					liteTo = hostTarget(host, port)
 				}
 			}
@@ -2320,15 +2422,23 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 		}
 	}
 	if code { // functions that build a vendor client, for calls in other files (importedFactory)
+		var fnAt []string // per line, the closest function defined on it or above
 		for _, v := range out {
 			if v.Kind != "vendor-call" || v.own != "" {
 				continue
 			}
-			for k := v.Line - 1; k >= 0; k-- {
-				if m := funcDefRe.FindStringSubmatch(lines[k]); m != nil {
-					out = append(out, Finding{File: rel, Kind: "client-factory", Match: m[1] + m[2] + m[3], recv: v.Provider})
-					break
+			if fnAt == nil {
+				fnAt = make([]string, len(lines))
+				name := ""
+				for k, l := range lines {
+					if m := funcDefRe.FindStringSubmatch(l); m != nil {
+						name = m[1] + m[2] + m[3] // a Go function has no name here: no rule looks one up
+					}
+					fnAt[k] = name
 				}
+			}
+			if name := fnAt[v.Line-1]; name != "" {
+				out = append(out, Finding{File: rel, Kind: "client-factory", Match: name, recv: v.Provider})
 			}
 		}
 	}
@@ -2557,17 +2667,24 @@ var logLitRe = regexp.MustCompile("\"(?:[^\"\\\\\\n]|\\\\.)*\"|'(?:[^'\\\\\\n]|\
 // helper's name, if any.
 var assignViaRe = regexp.MustCompile(`^\s*(?:(?:export\s+)?(?:const|let|var)\s+)?([A-Za-z_$][\w$]*)\s*(?::\s*[\w\[\]|. <>]+?)?\s*=\s*(?:[\w$.]*?([\w$]+)\(\s*)?(?:[^;()=]*?(?:\|\||\?\?)\s*)?$`)
 
+// ternaryViaRe: a name assigned from a ternary that ends at one of its arms.
+var ternaryViaRe = regexp.MustCompile(`^\s*(?:(?:export\s+)?(?:const|let|var)\s+)?([A-Za-z_$][\w$]*)\s*(?::\s*[\w\[\]|. <>]+?)?\s*=\s*[^=;{}][^;{}]*?\s\?\s*(?:[^;{}:]*?\s:\s*)?$`)
+
 var paramDefaultRe = regexp.MustCompile(`^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\s*\*?\s*[\w$]*|def\s+\w+)\s*\((?:[^()]*?,\s*)?([A-Za-z_$][\w$]*)\s*(?::\s*[\w\[\]|. <>]+?)?\s*=\s*$`)
 
 func nameSentIn(name string, def int, lines []string, loose bool, from, to int, hop bool) int {
 	re := regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`)
 	for j := from; j < to; j++ {
 		l := lines[j]
-		if j == def || len(l) > 2000 {
+		if j == def || len(l) > 2000 || !strings.Contains(l, name) {
 			continue
 		}
 		for _, loc := range re.FindAllStringIndex(l, 8) {
-			if sentAt(lines, j, l, loc[0], loose) {
+			at := loc[0]
+			if m := schemeRe.FindStringIndex(l[:at]); m != nil { // `https://${host}/v1`: the URL starts at the scheme
+				at = m[0]
+			}
+			if sentAt(lines, j, l, at, loose) {
 				return j
 			}
 			if m := paramDefaultRe.FindStringSubmatch(l[:loc[0]]); hop && m != nil && nameSentIn(m[1], j, lines, loose, j, min(len(lines), j+80), false) >= 0 {
@@ -2575,6 +2692,12 @@ func nameSentIn(name string, def int, lines []string, loose bool, from, to int, 
 			}
 			// `const groqHost = llmsFixupHost(access.oaiHost || DEFAULT_GROQ_HOST, p)`:
 			// one hop through a local built from the name (big-AGI, run 10 AA1).
+			// const def = coding ? CODING_HOST : NAME: the same, one more hop allowed
+			// (const base = host || def; big-AGI's Moonshot hosts).
+			if m := ternaryViaRe.FindStringSubmatch(l[:loc[0]]); hop && m != nil && m[1] != name && strings.Count(m[0], "(") == strings.Count(m[0], ")") &&
+				nameSentIn(m[1], j, lines, loose, j, min(len(lines), j+80), true) >= 0 {
+				return j
+			}
 			if m := assignViaRe.FindStringSubmatch(l[:loc[0]]); hop && m != nil && m[1] != name && (m[2] == "" || hostFnRe.MatchString(m[2]) || fmtFnRe.MatchString(m[2])) &&
 				nameSentIn(m[1], j, lines, loose, j, min(len(lines), j+80), false) >= 0 {
 				return j
@@ -2785,9 +2908,9 @@ var (
 	// address. reqVerbRe needs an HTTP-client receiver (requests.post, axios.get,
 	// http.Post, self.session.get), so dict.get(k, url) is not a request.
 	// reqFnRe: request functions, incl. verb-named JSON/HTTP/API helpers (`_post_search_json(url, ...)`, `getJSON(url)`; nanobot, run 10 AA2).
-	reqFnRe   = regexp.MustCompile(`^(?:\w*(?:[fF]etch|[rR]equest)\w*|sign|axios|got|ky|urlopen|urlretrieve|WebSocket|connectOverCDP|connect_over_cdp|EventSource|Dial|create_connection|With(?:BaseURL|Endpoint)|\w*(?:Api|API)Endpoint|_*(?:post|get|put|patch)(?:_\w*|[A-Z]\w*)?(?:[jJ]son|JSON|[hH]ttp|HTTP|[aA]pi|API)\w*|set(?:BaseURL|BaseUrl|Endpoint)|\w*Client\w*)$`)
-	reqVerbRe = regexp.MustCompile(`^(?:get|post|put|patch|delete|head|request|stream|send|ws_connect|Get|Post|PostForm|Head)$`)
-	reqRecvRe = regexp.MustCompile(`(?i)^(?:requests|httpx|axios|aiohttp|urllib3|session|\w+_?session|\w*client|http|https|got|ky|superagent|needle|request|\$http|resty|req|httparty|faraday|conn|connection)$`)
+	reqFnRe   = regexp.MustCompile(`^(?:\w*(?:[fF]etch|[rR]equest)\w*|sign|axios|got|ky|urlopen|urlretrieve|curl_init|wp_(?:safe_)?remote_(?:post|get|request|head)|WebSocket|connectOverCDP|connect_over_cdp|EventSource|Dial|create_connection|With(?:BaseURL|Endpoint)|\w*(?:Api|API)Endpoint|_*(?:post|get|put|patch)(?:_\w*|[A-Z]\w*)?(?:[jJ]son|JSON|[hH]ttp|HTTP|[aA]pi|API)\w*|set(?:BaseURL|BaseUrl|Endpoint)|\w*Client\w*)$`)
+	reqVerbRe = regexp.MustCompile(`^(?:get|post|put|patch|delete|head|request|stream|send|ws_connect|post_form|get_response|Get|Post|PostForm|Put|Patch|Delete|Head)$`)
+	reqRecvRe = regexp.MustCompile(`(?i)^(?:requests|httpx|axios|aiohttp|urllib3|session|\w+_?session|\w*client|http|https|got|ky|superagent|needle|request|\$http|resty|req|httparty|faraday|typhoeus|excon|reqwest|ureq|conn|connection)$`)
 	// aiModRe: an imported module named for AI (a LangChain tool, a local
 	// llm / openai wrapper): the file is AI-related.
 	aiModRe = regexp.MustCompile(`(?i)langchain|llama_?index|@ai-sdk|(?:^|[/._ -])(?:llms?|openai|anthropic|genai|mcp|ai)(?:$|[/._ -])`)
@@ -3061,8 +3184,13 @@ func inText(pre string) bool {
 	return k >= 0 && strings.Count(pre[k:], "{") <= strings.Count(pre[k:], "}")
 }
 
+// ctxPrefix: the code before a value on line i, pre, with the lines above it
+// that it continues: a call chain, or a value on a line of its own.
 func ctxPrefix(lines []string, i int, pre string) string {
 	if t := strings.TrimSpace(pre); t != "" && !ternaryArmRe.MatchString(t) {
+		if top := chainTop(lines, i, pre); top < i {
+			return joinChain(strings.Join(lines[top:i], "\n") + "\n" + pre)
+		}
 		return pre
 	}
 	// "? " / ": " alone: a ternary arm under its assignment (prettier's
@@ -3070,17 +3198,21 @@ func ctxPrefix(lines []string, i int, pre string) string {
 	// The 3 lines above, after skipping the blank (comment-stripped) lines right
 	// above the value: comments between fetch( and its URL argument hid the call
 	// (bench run 8 X9).
-	var ctx []string
-	for j := i - 1; j >= 0 && len(ctx) < 3; j-- {
-		if len(ctx) > 0 || strings.TrimSpace(lines[j]) != "" {
-			ctx = append([]string{lines[j]}, ctx...)
+	n, from := 0, i
+	for j := i - 1; j >= 0 && n < 3; j-- {
+		if n > 0 || strings.TrimSpace(lines[j]) != "" {
+			n, from = n+1, j
+			from = min(from, chainTop(lines, j, lines[j]))
 		}
 	}
-	return strings.Join(ctx, "\n") + "\n" + pre
+	return joinChain(strings.Join(lines[from:i], "\n") + "\n" + pre)
 }
 
 func sentPre(pre string, loose bool) bool {
 	if baseKeyRe.MatchString(pre) || loose && (envKeyRe.MatchString(pre) || urlKeyRe.MatchString(pre) && !docKeyRe.MatchString(pre)) {
+		return true
+	}
+	if curlURLRe.MatchString(pre) {
 		return true
 	}
 	depth, nested := 0, false
@@ -3098,7 +3230,13 @@ func sentPre(pre string, loose bool) bool {
 				continue
 			}
 			m := callNameRe.FindStringSubmatch(pre[:i])
-			if m != nil && !nested && (fmtFnRe.MatchString(m[2]) || hostFnRe.MatchString(m[2]) && !reqFnRe.MatchString(m[2])) {
+			if m != nil && !nested && m[2] == "unwrap_or" { // Rust: cfg.api_endpoint.as_deref().unwrap_or("https://...")
+				return rustDefault(pre[:i], loose)
+			}
+			if u := rbURIRe.FindStringSubmatchIndex(pre[:i]); u != nil && !nested {
+				return sentPre(pre[:u[2]], loose)
+			}
+			if m != nil && !nested && (fmtFnRe.MatchString(m[2]) || hostFnRe.MatchString(m[2]) && !requestCall(pre[:i], m[2])) {
 				return sentPre(trimNew(pre[:i-len(m[0])]), loose)
 			}
 			if m == nil && !nested && !strings.HasSuffix(strings.TrimRight(pre[:i], " \t"), ")") {
@@ -3109,8 +3247,7 @@ func sentPre(pre string, loose bool) bool {
 			if m == nil || nested {
 				return false
 			}
-			recv := strings.Split(strings.ReplaceAll(strings.TrimSuffix(m[1], "."), "()", ""), ".")
-			return reqFnRe.MatchString(m[2]) || reqVerbRe.MatchString(m[2]) && m[1] != "" && reqRecvRe.MatchString(recv[len(recv)-1])
+			return requestCall(pre[:i], m[2])
 		}
 	}
 	return false
@@ -3119,11 +3256,17 @@ func sentPre(pre string, loose bool) bool {
 // assignedName: the value at col of line i is assigned to a plain name ("" if not).
 func assignedName(lines []string, i int, line string, col int) string {
 	pre := urlCtorRe.ReplaceAllString(ctxPrefix(lines, i, valuePrefix(line, col)), "") // const u = new URL("...")
+	pre = parenDefaultRe.ReplaceAllString(pre, "$1 $2")                                // const h = (cfg.host || "api.elevenlabs.io").trim()
 	if m := assignRe.FindStringSubmatch(pre); m != nil {
 		return m[1]
 	}
 	return ""
 }
+
+var schemeRe = regexp.MustCompile(`\b(?:https?|wss?)://\$?\{$`)
+
+// parenDefaultRe: an assignment of a default in brackets, x = (a || "...").
+var parenDefaultRe = regexp.MustCompile(`([^=!<>]=)\s*\(\s*([^()=,;{}]*(?:\|\||\?\?|\bor\b)\s*)$`)
 
 // placeholderHost: documentation hosts that are never real endpoints.
 func placeholderHost(h string) bool {
@@ -3619,6 +3762,10 @@ var (
 	jsOpenDynRe    = regexp.MustCompile(`^\s*(?:const|let|var)\s+[^=]+=\s*await\s+(?:import|[\w.$]*(?:[lL]oad|[rR]equire|[iI]mport)[\w$]*)\(\s*$`) // await import( / loadPeer( / requireOptional(
 	introspectRe   = regexp.MustCompile(`\b(?:signature|getfullargspec|getattr|hasattr|isinstance|issubclass|callable|iscoroutinefunction|wraps|patch(?:\.object)?)\(\s*$`)
 	sdkHelperRe    = regexp.MustCompile(`_tool$|Context$|Http[A-Za-z]*Client$`) // tool decorators, call contexts, the SDK's HTTP client helper (DefaultAsyncHttpxClient)
+	// sdkValueRe: what the OpenAI / Anthropic SDKs export next to their clients
+	// to fill in an argument (openai.NotGiven(), toFile(), zodResponseFormat()).
+	// It is used with an Azure or Bedrock client just the same.
+	sdkValueRe = regexp.MustCompile(`^(?:Timeout|NotGiven|Omit|Default(?:Async|Aio)?Http\w*Client|file_from_path|fileFromPath|toFile|zod(?:Response(?:s?Function|Format)|TextFormat|Function|OutputFormat)|betaZod\w+|betaTool|betaMemoryTool|jsonSchemaOutputFormat|betaJSONSchemaOutputFormat|transform_?[sS]chema)$`)
 )
 
 // pySubmodule resolves a vendor module imported one level down from the
@@ -3705,7 +3852,7 @@ func sdkNames(kind string, lines []string) map[string]string {
 		// _TavilyClient" is the client (deepagents).
 		// An exported constant (HUMAN_PROMPT, CHROMIUM_FULL_VERSION) is a value: a
 		// string method on it is no request.
-		if identRe.MatchString(name) && !strings.HasPrefix(orig, "_") && !sdkHelperRe.MatchString(orig) && !sdkHelperRe.MatchString(name) && !sdkConstRe.MatchString(orig) && id != "" && kindOf(id) != "framework" {
+		if identRe.MatchString(name) && !strings.HasPrefix(orig, "_") && !sdkHelperRe.MatchString(orig) && !sdkHelperRe.MatchString(name) && !sdkValueRe.MatchString(orig) && !sdkConstRe.MatchString(orig) && id != "" && kindOf(id) != "framework" {
 			out[name] = id
 		}
 	}
@@ -3895,9 +4042,9 @@ func stripComment(s string, hash bool) string {
 			}
 		case c == '"' || c == '\'' || c == '`':
 			q = c
-		case hash && c == '#' && i > 0 && (s[i-1] == ' ' || s[i-1] == '\t'):
+		case hash && c == '#' && (i == 0 || s[i-1] == ' ' || s[i-1] == '\t'):
 			return s[:i]
-		case !hash && c == '/' && i > 0 && i+1 < len(s) && s[i+1] == '/' && s[i-1] != ':':
+		case !hash && c == '/' && i+1 < len(s) && s[i+1] == '/' && (i == 0 || s[i-1] != ':'):
 			return s[:i]
 		}
 	}
@@ -3931,11 +4078,11 @@ var (
 
 // keyPassedIn: the client's API key comes in at run time (a parameter, a
 // stored record) rather than from the server's env, a literal or the SDK's
-// default credential chain. With a per-customer LLM key store in the repo,
-// such a client is the customer's own provider (bring your own key).
+// default credential chain (envLines: the file's lines that read the
+// environment). With a per-customer LLM key store in the repo, such a client is the customer's own provider (bring your own key).
 // ponytail: one-file data flow; a key read from env in another file and
 // passed down counts as passed in.
-func keyPassedIn(w string, lines []string) bool {
+func keyPassedIn(w string, envLines []string) bool {
 	m := keyArgRe.FindStringSubmatchIndex(w)
 	if m == nil {
 		return false // SDK default: the server's env / credential chain
@@ -3952,8 +4099,8 @@ func keyPassedIn(w string, lines []string) bool {
 		return false
 	}
 	assign := regexp.MustCompile(`\b` + regexp.QuoteMeta(id[1]) + `\s*(?::[^=]|=[^=>])`)
-	for _, l := range lines {
-		if envRefRe.MatchString(l) && assign.MatchString(l) {
+	for _, l := range envLines {
+		if assign.MatchString(l) {
 			return false // const apiKey = process.env.X in this file
 		}
 	}
@@ -3966,8 +4113,8 @@ func keyPassedIn(w string, lines []string) bool {
 // x && { baseURL: x }, ?? undefined), so the SDK's own host is the default.
 func baseURL(w string) (host, port string, set, optional bool) {
 	if m := bedrockArgRe.FindStringSubmatch(w); m != nil { // OpenAI(provider=bedrock(...)); a Bedrock API key works nowhere else
-		if m[1] == "azure" {
-			return "azure", "", true, false
+		if m[1] == "azure" || m[1] == "vertex" {
+			return m[1], "", true, false
 		}
 		return "bedrock", "", true, false
 	}
@@ -4033,7 +4180,7 @@ var (
 	bedrockVarRe      = regexp.MustCompile(`(?i)\b(?:aws_)?bedrock_?(?:\w+_)?(?:base_?|mantle_?|runtime_?)*(?:url|endpoint)\b`)
 	// bedrockArgRe: the OpenAI SDK's own provider for another cloud (group 1), or
 	// a Bedrock API key.
-	bedrockArgRe = regexp.MustCompile(`\bprovider["']?\s*[:=]\s*(?:OpenAI::Providers\.)?(bedrock|azure)\w*\(|\bAWS_BEARER_TOKEN_BEDROCK\b`)
+	bedrockArgRe = regexp.MustCompile(`\bprovider["']?\s*[:=]\s*(?:OpenAI::Providers\.)?(bedrock|azure|vertex)\w*\(|\bAWS_BEARER_TOKEN_BEDROCK\b`)
 	// constBaseRe: a base URL given as a plain name (group 1).
 	constBaseRe = regexp.MustCompile(`(?i)\bbase_?url\b["']?\s*[:=]\s*([a-z_$][\w$]*)\s*(?:[,)}\n]|$)`)
 	// sdkBaseRe: a config file or env template sets the base URL the OpenAI
@@ -4198,7 +4345,8 @@ var (
 	goCloudOptRe = regexp.MustCompile(`\b(\w+)\.With[A-Z]\w*\(`)
 	goCloud      = map[string]bool{"bedrock": true, "azure-openai": true, "google-vertex": true}
 	// goHelperRe: openai-go / anthropic-sdk-go functions that build a request value.
-	goHelperRe = regexp.MustCompile(`^(?:String|Int|Float|Bool|Time|F|Ptr|Opt|Raw|File|Null|(?:User|System|Assistant|Developer|Tool)Message\w*|\w+ContentPart\w*|New\w*(?:Message|Block|Param|Content|Part|Union|Source)\w*)$`)
+	goOpenAIBedrockRe = regexp.MustCompile(`"github\.com/openai/openai-go(?:/v\d+)?/bedrock"`)
+	goHelperRe        = regexp.MustCompile(`^(?:(?:Chat|Embedding|Image|Speech|Audio|Moderation|Responses)?Model|String|Int|Float|Bool|Time|F|Ptr|Opt|Raw|File|Null|(?:User|System|Assistant|Developer|Tool)Message\w*|\w+ContentPart\w*|New\w*(?:Message|Block|Param|Content|Part|Union|Source)\w*)$`)
 	// clientArgRe: Pydantic AI's AnthropicModel(..., provider=p), AnthropicProvider(anthropic_client=c).
 	// Group 1: the provider is a name.
 	clientArgRe = regexp.MustCompile(`\b(?:openai|anthropic)_client\s*=|\bprovider\s*=\s*(?:[A-Z]\w*Provider\(|([A-Za-z_]\w*)\s*[,)\n])`)
@@ -4237,6 +4385,8 @@ func carrierCall(f func(kind, prov, match string) Finding, name, host, port stri
 		v.Provider, v.Match = "azure-openai", name+"() base URL .../openai/... (Azure)"
 	case host == "ollama":
 		v.Provider, v.Match = "ollama", name+"() base URL from an OLLAMA_* setting"
+	case host == "vertex":
+		v.Provider, v.Match = "google-vertex", name+"() set up for Google Vertex AI"
 	case host == "bedrock":
 		v.Provider, v.Match = "bedrock", name+"() set up for Amazon Bedrock"
 	default:
@@ -4287,6 +4437,8 @@ func sdkRedirect(v *Finding, w string) {
 		id, what = "ollama", "from an OLLAMA_* setting"
 	case "bedrock":
 		id, what = "bedrock", "from a Bedrock setting"
+	case "vertex":
+		id, what = "google-vertex", "from its provider argument"
 	default:
 		id, what = hostTarget(host, port), host
 	}
@@ -4650,17 +4802,28 @@ func scrub(all []Finding, secrets map[string]bool) []Finding {
 	if len(secrets) == 0 {
 		return all
 	}
+	exact := make(map[string]bool, len(secrets))
+	var long []string
+	for v := range secrets {
+		if v = strings.ToLower(v); !exact[v] {
+			exact[v] = true
+			if len(v) >= 8 {
+				long = append(long, v)
+			}
+		}
+	}
+	seen := map[string]bool{} // findings repeat the same few texts
 	hit := func(s string) bool {
 		if s == "" {
 			return false
 		}
 		s = strings.ToLower(s) // hosts are lowercased before they reach a finding
-		for v := range secrets {
-			if v = strings.ToLower(v); s == v || (len(v) >= 8 && strings.Contains(s, v)) {
-				return true
-			}
+		h, ok := seen[s]
+		if !ok {
+			h = exact[s] || slices.ContainsFunc(long, func(v string) bool { return strings.Contains(s, v) })
+			seen[s] = h
 		}
-		return false
+		return h
 	}
 	out := all[:0]
 	for _, f := range all {
@@ -4685,7 +4848,9 @@ func scrub(all []Finding, secrets map[string]bool) []Finding {
 // placeDefaults moves an OpenAI / Anthropic client whose code names no address
 // to where the repo says it goes: to Amazon Bedrock when its model ids exist
 // only there ("us.openai.gpt-5.6-sol"), or to the one vendor the repo's env
-// template or deploy config sets as the SDK's base URL (OPENAI_BASE_URL).
+// template or deploy config sets as the SDK's base URL (OPENAI_BASE_URL). A
+// setting counts for the package it sits in and the packages below it: the
+// .env.example of tools/compare says nothing about the product next to it.
 // A plain id of the SDK's own vendor in the same file ("gpt-5.5") keeps the
 // client where it is: Bedrock does not take it.
 // ponytail: a base URL set only on the server is not in the repo; such a client
@@ -4693,13 +4858,20 @@ func scrub(all []Finding, secrets map[string]bool) []Finding {
 func placeDefaults(all []Finding) []Finding {
 	type key struct{ file, sdk string }
 	onBedrock, own := map[key]bool{}, map[key]bool{} // file "" = the repo's product code
-	base := map[key]string{}                         // file ("" = the repo's config), sdk -> target, "*" = several
+	base := map[key]string{}                         // file, or package folder with a trailing "/", sdk -> target, "*" = several
+	configBase := func(file, sdk string) string {    // the closest package with a setting wins
+		for dir := path.Dir(file); ; dir = path.Dir(dir) {
+			if t := base[key{dir + "/", sdk}]; t != "" || dir == "." {
+				return t
+			}
+		}
+	}
 	bedrockClient := false
 	kept := all[:0]
 	for _, f := range all {
 		switch {
 		case f.Kind == "sdk-base":
-			k := key{"", f.Match}
+			k := key{f.pkg + "/", f.Match}
 			if f.fileOnly { // set in code: only for the clients of that file
 				k.file = f.File
 			}
@@ -4739,14 +4911,14 @@ func placeDefaults(all []Finding) []Finding {
 		to, why := "", "with a Bedrock model id"
 		t := base[key{f.File, sdk}]
 		if t == "" {
-			t = base[key{"", sdk}]
+			t = configBase(f.File, sdk)
 		}
 		if sdk == claudeCode || sdk == "google-gemini" || strings.HasPrefix(sdk, "spring-") {
 			maker := strings.TrimPrefix(sdk, "spring-")
 			if sdk == claudeCode {
 				maker = "anthropic"
 				if t == "" {
-					t = base[key{"", maker}] // ANTHROPIC_BASE_URL
+					t = configBase(f.File, maker) // ANTHROPIC_BASE_URL
 				}
 			}
 			if p := byID[t]; p != nil && p.Kind == "llm" && t != maker && f.Provider == maker {

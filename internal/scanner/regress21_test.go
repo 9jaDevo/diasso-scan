@@ -1,6 +1,9 @@
 package scanner
 
-import "testing"
+import (
+	"context"
+	"testing"
+)
 
 // #20: a static method on a vector store's class builds the same client its
 // constructor does. Flowise builds Astra DB with
@@ -65,8 +68,8 @@ func TestWindowTemplatedURLAtLineEnd(t *testing.T) {
 		"fetch(`https://${h}.openai.azure.com/${p}`",
 		"r = requests.post(\"https://api.acme-llm.ai/%s/%s\"",
 	} {
-		scanFile("a.js", "js", []string{src})
-		scanFile("a.py", "py", []string{src})
+		scanFile(context.Background(), "a.js", "js", []string{src})
+		scanFile(context.Background(), "a.py", "py", []string{src})
 	}
 	if w := window([]string{"ab"}, 0, 5); w != "\n" {
 		t.Errorf("window past the line end = %q", w)

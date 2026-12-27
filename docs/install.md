@@ -67,12 +67,12 @@ The image `ghcr.io/diasso-dev/diasso-scan` is just the release binary on a distr
 docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" ghcr.io/diasso-dev/diasso-scan .
 ```
 
-The reports end up in `./diasso-scan` in your repo. Pass `-u` so the scan runs as you. Then it can write there, and the files are yours. Each release gets its own tag, like `:v0.5.21`. Use `latest` for the newest one.
+The reports end up in `./diasso-scan` in your repo. Pass `-u` so the scan runs as you. Then it can write there, and the files are yours. Each release gets its own tag, like `:v0.5.22`. Use `latest` for the newest one.
 -->
 
 ## GitHub Action
 
-See [github-action.md](github-action.md). For GitLab CI, see [gitlab-ci.md](gitlab-ci.md).
+See [github-action.md](github-action.md). For GitLab CI, see [gitlab-ci.md](gitlab-ci.md). For Bitbucket, Azure DevOps, Jenkins and CircleCI, see [other-ci.md](other-ci.md).
 
 ## pre-commit
 
@@ -81,7 +81,7 @@ To run the scan from [pre-commit](https://pre-commit.com), add this to `.pre-com
 ```yaml
 repos:
   - repo: https://github.com/diasso-dev/diasso-scan
-    rev: v0.5.21
+    rev: v0.5.22
     hooks:
       - id: diasso-scan
         args: [--diff, .ai-subprocessors.json, --fail-on-added]   # optional: fail a commit that adds a vendor

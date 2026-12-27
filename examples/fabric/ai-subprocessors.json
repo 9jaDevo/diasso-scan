@@ -10,8 +10,8 @@
   "truncated": [
     "scripts/pattern_descriptions/pattern_extracts.json: skipped, data file larger than 256 KB"
   ],
-  "tool_version": "v0.5.21",
-  "rules_version": 27,
+  "tool_version": "v0.5.22",
+  "rules_version": 28,
   "providers": [
     {
       "id": "aimlapi",
@@ -147,7 +147,7 @@
         "internal/server/provider_error.go",
         "docs/examples/fact-checked-brief.yaml"
       ],
-      "evidence_count": 46
+      "evidence_count": 43
     },
     {
       "id": "atlascloud",
@@ -550,7 +550,7 @@
         "internal/server/provider_error.go",
         "docs/notification-config.yaml"
       ],
-      "evidence_count": 74
+      "evidence_count": 72
     },
     {
       "id": "opencode-zen",
@@ -2399,13 +2399,6 @@
     },
     {
       "file": "internal/plugins/ai/anthropic/anthropic.go",
-      "line": 379,
-      "provider": "anthropic",
-      "kind": "vendor-call",
-      "match": "anthropic.Model()"
-    },
-    {
-      "file": "internal/plugins/ai/anthropic/anthropic.go",
       "line": 422,
       "provider": "anthropic",
       "kind": "call",
@@ -3332,13 +3325,6 @@
       "provider": "openai",
       "kind": "import",
       "match": "github.com/openai/openai-go/v3"
-    },
-    {
-      "file": "internal/plugins/ai/openai/openai_audio.go",
-      "line": 102,
-      "provider": "openai",
-      "kind": "vendor-call",
-      "match": "openai.AudioModel()"
     },
     {
       "file": "internal/plugins/ai/openai/openai_image.go",
@@ -4371,13 +4357,6 @@
     },
     {
       "file": "internal/plugins/ai/perplexity/perplexity.go",
-      "line": 61,
-      "provider": "openai",
-      "kind": "vendor-call",
-      "match": "responses.ResponsesModel()"
-    },
-    {
-      "file": "internal/plugins/ai/perplexity/perplexity.go",
       "line": 76,
       "provider": "openai",
       "kind": "vendor-call",
@@ -4490,25 +4469,11 @@
     },
     {
       "file": "internal/plugins/ai/vertexai/vertexai.go",
-      "line": 156,
-      "provider": "anthropic",
-      "kind": "vendor-call",
-      "match": "anthropic.Model()"
-    },
-    {
-      "file": "internal/plugins/ai/vertexai/vertexai.go",
       "line": 161,
       "provider": "anthropic",
       "kind": "call",
       "match": "Messages.New",
       "purpose": "chat / text generation"
-    },
-    {
-      "file": "internal/plugins/ai/vertexai/vertexai.go",
-      "line": 201,
-      "provider": "anthropic",
-      "kind": "vendor-call",
-      "match": "anthropic.Model()"
     },
     {
       "file": "internal/plugins/ai/vertexai/vertexai.go",

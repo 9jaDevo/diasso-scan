@@ -115,7 +115,7 @@ All flags are in [docs/usage.md](docs/usage.md).
 - uses: actions/checkout@v7
   with:
     persist-credentials: false
-- uses: diasso-dev/diasso-scan@v0.5.21
+- uses: diasso-dev/diasso-scan@v0.5.22
   with:
     previous: .github/ai-subprocessors.json   # optional baseline
     fail-on-added: "true"                     # fail a PR that adds a vendor
@@ -131,7 +131,7 @@ After each scan it also prints a README badge with the number of AI vendors your
 [![AI vendors: 3](https://img.shields.io/badge/AI%20vendors-3-blue)](https://diasso.dev/scan/?repo=owner/repo&src=badge)
 ```
 
-To send the results to Drata from CI, see [docs/drata.md](docs/drata.md). More in [docs/github-action.md](docs/github-action.md). On GitLab, use the [CI component](docs/gitlab-ci.md). There's also a [pre-commit hook](docs/install.md#pre-commit).
+To send the results to Drata from CI, see [docs/drata.md](docs/drata.md). More in [docs/github-action.md](docs/github-action.md). On GitLab, use the [CI component](docs/gitlab-ci.md). Bitbucket, Azure DevOps, Jenkins and CircleCI configs are in [docs/other-ci.md](docs/other-ci.md). There's also a [pre-commit hook](docs/install.md#pre-commit).
 
 ## Claude Code, Cursor and other agents (MCP)
 
@@ -186,7 +186,7 @@ If the scan gets a row wrong or misses a vendor, please [tell us which row](http
 
 Want a small first PR? The [good first issues](https://github.com/diasso-dev/diasso-scan/labels/good%20first%20issue) each have a snippet that reproduces the miss and name the entry to change.
 
-If this saved you some grepping, a star helps other people find it.
+Do you run it at work? Add your team to [ADOPTERS.md](ADOPTERS.md). If this saved you some grepping, a star helps other people find it.
 
 Security issues: please report them privately, see [SECURITY.md](SECURITY.md).
 

@@ -58,9 +58,17 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       # SLSA build provenance for every file in checksums.txt, and the bundle.
       # Verify: gh attestation verify <archive> -R diasso-dev/diasso-scan
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      - id: provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-checksums: dist/checksums.txt
+      # The same provenance as a release file, for people who check it offline.
+      - run: |
+          cp "$BUNDLE" "$RUNNER_TEMP/diasso-scan.intoto.jsonl"
+          gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/diasso-scan.intoto.jsonl"
+        env:
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/*.mcpb
@@ -142,7 +150,10 @@ jobs:
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker buildx create --use
           # shellcheck disable=SC2086 # $tags is a list of -t flags
-          docker buildx build --platform linux/amd64,linux/arm64 $tags --push .
+          docker buildx build --platform linux/amd64,linux/arm64 $tags --push \
+            --label "org.opencontainers.image.created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --label "org.opencontainers.image.version=${TAG#v}" \
+            --label "io.artifacthub.package.readme-url=https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$TAG/README.md" .
           docker run --rm "$IMAGE:$TAG" --version
 
   # Formula -> diasso-dev/homebrew-tap, manifest -> diasso-dev/scoop-bucket, each over
