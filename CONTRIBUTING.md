@@ -63,7 +63,7 @@ We reply to issues and PRs the same day. On a first PR from a fork, GitHub holds
 ## Pull requests
 
 - One change per pull request, with a test that fails without it.
-- Update `CHANGELOG.md` under "Unreleased".
+- Leave `CHANGELOG.md` alone and write one line for the release notes in the PR description. Two open PRs that both edit that file collide, so we add the line when we merge.
 - Plain wording in reports and docs: say what the code shows and what it can't show.
 
 By contributing you agree that your contribution is licensed under the MIT license of this repository.
