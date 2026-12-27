@@ -5,7 +5,7 @@
   "files_scanned": 7,
   "code_files_analysed": 5,
   "files_skipped_by_type": 1,
-  "rules_version": 26,
+  "rules_version": 27,
   "providers": [
     {
       "id": "bedrock",

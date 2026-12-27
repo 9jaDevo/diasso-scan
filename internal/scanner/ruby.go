@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// Ruby (leads QA C1). Ruby has no import that binds a vendor name, so calls
+// Ruby (QA C1). Ruby has no import that binds a vendor name, so calls
 // are read from the SDK's own constants (OpenAI::Client.new,
 // Aws::BedrockRuntime::Client.new: the provider table's Calls), langchainrb
 // classes, RubyLLM's per-provider config keys, and HTTP requests to vendor

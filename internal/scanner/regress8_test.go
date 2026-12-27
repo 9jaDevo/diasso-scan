@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// Regression fixtures from the Show HN dry run (gtm/marketing/launch/
-// HN-DRYRUN.md, F8/F9 and the openai-cookbook header): generic calls in
+// Regression fixtures from a dry run on multi-vendor repos (F8/F9 and the
+// openai-cookbook header): generic calls in
 // multi-vendor repos, docs rows under "Called in code", sample-heavy repos.
 
 // callRow returns the call finding at file:line, or nil.

@@ -3,7 +3,7 @@ package scanner
 import "testing"
 
 // Regression fixtures from the hand check of the 50-app AI vendors report
-// (docs/QA-1219-report50.md, causes W1-W7 and M1-M2). Made-up code only; keys
+// (causes W1-W7 and M1-M2). Made-up code only; keys
 // are fakes.
 
 // W1: a vendor SDK client built with a base URL from config, a local server

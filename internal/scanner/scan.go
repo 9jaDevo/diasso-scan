@@ -260,11 +260,11 @@ var testNameRe = regexp.MustCompile(`\.(?:\w*test|spec|\w*e2e|stories|story|fixt
 // is often the production override, so it is not here.
 // catalogRe: model price lists and model catalogs (defaultPrices.ts,
 // model-catalog.json): a table of every model a vendor sells, used to show
-// costs, not what the product calls (leads QA F3).
+// costs, not what the product calls (QA F3).
 var catalogRe = regexp.MustCompile(`prices?\.(?:json|ya?ml|csv|[cm]?[jt]s|py|go)$|(?:model|llm)s?[_.-]?catalog[\w.-]*\.(?:json|ya?ml|[cm]?[jt]s|py|go)$`)
 
 // sampleSeedRe: sample payloads and seed scripts (samples.ts, seed-ai-spans.mts):
-// made-up data, not the product's own calls (leads QA F1, F3).
+// made-up data, not the product's own calls (QA F1, F3).
 var sampleSeedRe = regexp.MustCompile(`^(?:samples?|seed(?:s|er|ers|ing)?)(?:[._-]|$)`)
 
 // devDirRe: ai_evals, llm-evals, evaluation, integration_tests, community-nodes.
@@ -335,7 +335,7 @@ func devPath(rel string) bool {
 		return true
 	case devConfigRe.MatchString(base), sampleSeedRe.MatchString(base): // test runner and CI config (bench bug 6); samples, seeds
 		return true
-	case exampleFileRe.MatchString(base) && !exampleVerbRe.MatchString(base): // claude-memory-simple-example.ts (young hunt 1219 #3)
+	case exampleFileRe.MatchString(base) && !exampleVerbRe.MatchString(base): // claude-memory-simple-example.ts (field test 1219 #3)
 		return true
 	case mockFileRe.MatchString(base): // airi src/libs/mock-db.ts (run 10 AA3)
 		return true
@@ -348,7 +348,7 @@ func devPath(rel string) bool {
 	}
 	dirs := strings.Split(dir, "/")
 	for i, d := range dirs {
-		// Leads QA A1, W2: a catalog of community integrations (each piece uses a
+		// QA A1, W2: a catalog of community integrations (each piece uses a
 		// key the customer connects), eval and integration-test folders.
 		if devDirRe.MatchString(d) || d == "community" && i > 0 && catalogDirRe.MatchString(dirs[i-1]) || sdkPlaygroundRe.MatchString(d) {
 			return true
@@ -640,7 +640,7 @@ func ScanProgress(root string, ignore []string, files *atomic.Int64) (*Inventory
 			fs[i].Dev, fs[i].tmpl = dev, fs[i].tmpl || sl.tmpl
 			// Importing traces from a tracing vendor reads the customer's own
 			// account there (Latitude's Langfuse / LangSmith / Braintrust import
-			// regions, young hunt 1219 #12), like an ETL source connector (X6).
+			// regions, field test 1219 #12), like an ETL source connector (X6).
 			// ponytail: tracing vendors only, by path; an LLM call under imports/ counts.
 			if traceImportRe.MatchString(strings.ToLower(rel)) && kindOf(fs[i].Provider) == "observability" {
 				fs[i].Dev = true
@@ -715,7 +715,7 @@ func ScanProgress(root string, ignore []string, files *atomic.Int64) (*Inventory
 			return nil
 		}
 		// A JSON / YAML data file this big is a generated catalog or dump
-		// (Corsair's API catalogs, young hunt 1219 #13), slow to read line by line.
+		// (Corsair's API catalogs, field test 1219 #13), slow to read line by line.
 		if info.Size() > maxDataFileSize && dataFile(d.Name()) {
 			sl.sized++
 			sl.notes = append(sl.notes, rel+": skipped, data file larger than 256 KB")
@@ -787,7 +787,7 @@ func ScanProgress(root string, ignore []string, files *atomic.Int64) (*Inventory
 	return inv, nil
 }
 
-// ownVendorNote (young hunt 1219 #7, open class X1): Laminar's repo traces
+// ownVendorNote (field test 1219 #7, open class X1): Laminar's repo traces
 // its own app with its own SDK. The row keeps its tier, since a repo like
 // mem0 or langfuse really calls its own cloud, but the reader is told.
 const ownVendorNote = "This vendor is named like the scanned repo or its package scope: if it is your own product, these calls go to your own service, not a subprocessor."
@@ -1031,7 +1031,7 @@ func decodeText(b []byte) []byte {
 
 // binaryText: NUL bytes in the first 8 KB, unless the file is valid UTF-8
 // with at most one NUL per 4 KB read (a literal '\x00' joined into a string,
-// leads QA A8).
+// QA A8).
 func binaryText(data []byte) bool {
 	head := data[:min(len(data), 8192)]
 	nul := bytes.Count(head, []byte{0})
@@ -1170,6 +1170,11 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 			lines[i] = stripComment(l, true)
 		}
 	}
+	for i, l := range lines { // user:password@ or token@ in a URL never reaches a rule
+		if strings.Contains(l, "@") && strings.Contains(l, "://") {
+			lines[i] = userinfoRe.ReplaceAllString(l, "$1")
+		}
+	}
 	// bind: the lines the import rules read names from. A Python import written
 	// over several lines is one line there; every other rule reads lines, so a
 	// finding keeps the line its text is on.
@@ -1205,7 +1210,7 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 	agentSDKFile := false                              // imports the Claude Agent SDK
 	genaiFile := genaiEnvRe.MatchString(strings.Join(bind, "\n"))
 	bifrostFile := false                                 // Go: imports Bifrost's provider constants (bench run 9 X16)
-	piFile := false                                      // JS: imports the pi-ai LLM library (young hunt 1219 #2)
+	piFile := false                                      // JS: imports the pi-ai LLM library (field test 1219 #2)
 	agentsFile := kind == "py" && agentsPyFile(bind)     // uses the OpenAI Agents SDK
 	parallelFile := kind == "py" && parallelPyFile(bind) // uses the Parallel Python SDK
 	rbLLMFile := kind == "rb" && rbLLMFileRe.MatchString(strings.Join(lines, "\n"))
@@ -1565,7 +1570,7 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 		// Env var names (never values).
 		envLine := line
 		if envUpperUnderscore && !upperUnderscore(line) {
-			envLine = "" // no NAME_ shape on the line: no table env name (perf, young hunt 1219 #13)
+			envLine = "" // no NAME_ shape on the line: no table env name (perf, field test 1219 #13)
 		}
 		for _, m := range envRe.FindAllString(envLine, -1) {
 			e := f("env", envIndex[m], m)
@@ -1607,7 +1612,7 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 				id = pathVendor(h + m[3])
 			}
 			// A consumer web host (claude.ai, chatgpt.com) counts only as a request
-			// URL, never through a url: key in a listing (leads QA T5). Nor does a
+			// URL, never through a url: key in a listing (QA T5). Nor does a
 			// vendor's bare site root (url: 'https://metaso.cn/' in a mini-app
 			// list, bench run 7 W4); a cluster host's root (x.cloud.qdrant.io) still does.
 			// A web page on a vendor's API host (fetch("https://ollama.com/library")
@@ -1729,6 +1734,9 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 				continue
 			}
 			if m := sig.re.FindString(text); m != "" && !(sig.kind == "mcp" && strings.Contains(m, "://docs.")) {
+				if u := urlRe.FindStringSubmatch(m); u != nil { // host only: MCP URLs carry keys in the path and query
+					m = u[2]
+				}
 				a := f(sig.kind, "", shorten(strings.TrimSpace(m)))
 				a.aiOnly = sig.aiOnly
 				add(&out, a)
@@ -1807,7 +1815,7 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 				m := line[loc[0]:loc[1]]
 				if (jsonFile || code && inText(line[:loc[0]])) && strings.HasSuffix(m, "(") {
 					// A code call inside a JSON string is data (Cognee's conformance cases,
-					// young hunt 1219 #9); quoted in a string in code it is help or error
+					// field test 1219 #9); quoted in a string in code it is help or error
 					// text (browser-use). ponytail: per-line quote state (inText).
 					continue
 				}
@@ -2138,7 +2146,7 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 				sdkRedirect(&v, w)
 				// AI SDK: openai("gpt-...") is a Responses API call from @ai-sdk/openai 2.x
 				// on (resolve checks the version), openai.responses(...) always. OpenAI
-				// stores those unless store: false is set (leads QA F7).
+				// stores those unless store: false is set (QA F7).
 				if kind == "js" && id == "openai" && aiSDKOpenAI(lines) && !storeSetRe.MatchString(strings.Join(lines, "\n")) {
 					switch chain[len(line[m[2]:m[3]]):] {
 					case "":
@@ -2188,7 +2196,7 @@ func scanFile(rel, kind string, raw []string) (out []Finding, cut bool) {
 				add(&out, f("vendor-call", sdk[m[1]], "@"+m[1]))
 			}
 			// buildProvider(config, createAnthropic): an AI SDK factory passed by
-			// reference is invoked by the builder (leads QA T2).
+			// reference is invoked by the builder (QA T2).
 			for _, m := range factoryArgRe.FindAllStringSubmatch(line, -1) {
 				if id := sdk[m[1]]; id != "" && !vseen[id] {
 					vseen[id] = true
@@ -2506,7 +2514,7 @@ func settleSent(out []Finding, lines []string) []Finding {
 			unlisted := strings.HasPrefix(f.Provider, "endpoint:")
 			// A consumer web host counts only as a request URL, never through a
 			// url-named key, as in sentAt: `? CLAUDE_USAGE_URL : ...` in a ternary
-			// reads like a key (Onlook's account links, young hunt 1219 #1).
+			// reads like a key (Onlook's account links, field test 1219 #1).
 			if j := nameSent(f.assign, f.Line-1, lines, (!unlisted || apiURLRe.MatchString(f.Match)) && !webHost(f.Match)); j < 0 {
 				if unlisted || webHost(f.Match) {
 					continue
@@ -2534,7 +2542,7 @@ func settleSent(out []Finding, lines []string) []Finding {
 // argument, or -1. A name that is the default of a parameter in a one-line
 // function signature (`function maritimeApi(key, base = MARITIME_API)`) is
 // sent when that parameter reaches a request in the next 80 lines (Rowboat's
-// Maritime client, young hunt 1219 #11). ponytail: one hop, no scope tracking.
+// Maritime client, field test 1219 #11). ponytail: one hop, no scope tracking.
 func nameSent(name string, def int, lines []string, loose bool) int {
 	return nameSentIn(name, def, lines, loose, 0, len(lines), true)
 }
@@ -2620,7 +2628,7 @@ func aiIdentNear(lines []string, i int) bool {
 
 // returnRe / fnNameRe / urlGetterRe: a vendor URL returned (return, a match
 // arm, Ok(...)) by a function named for a base URL or endpoint is an address
-// setting (leads QA W1). ponytail: the nearest function definition above, 60
+// setting (QA W1). ponytail: the nearest function definition above, 60
 // lines at most.
 var (
 	returnRe    = regexp.MustCompile(`(?:\breturn|=>|\bOk\()\s*["'\x60]?$`)
@@ -4363,6 +4371,8 @@ func keyType(k string) string {
 	}
 	return "API key literal"
 }
+
+var userinfoRe = regexp.MustCompile("(?i)\\b((?:https?|wss?)://)[^/?#\\s\"'`@]+@")
 
 func shorten(s string) string {
 	if len(s) > 60 {

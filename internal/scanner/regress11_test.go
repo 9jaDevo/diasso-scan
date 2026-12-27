@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// Regression fixtures from the leads QA batch 2 (docs/QA-1219-leads-scanner.md:
-// C1-C4, A1-A9, T1-T7, S1-S8, W1-W7) and bench run 5 (team/bench/BUGS.md
+// Regression fixtures from QA batch 2 (
+// C1-C4, A1-A9, T1-T7, S1-S8, W1-W7) and bench run 5 (bench notes
 // R1-R5). Made-up code only.
 
 // C1: Ruby is read. Clients built with ruby-openai, RubyLLM, langchainrb and

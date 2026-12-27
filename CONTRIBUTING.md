@@ -27,7 +27,7 @@ Vendors live in one table, `providers` in [`internal/scanner/rules.go`](internal
 
 Kinds: `llm`, `web` (search and page-reading APIs), `vector-db`, `observability`, `framework` (libraries, not subprocessors) and `self-hosted`.
 
-The vendor table in the README is generated from this list. After adding a vendor, refresh it with `SCANNER_UPDATE_README=1 go test ./internal/scanner -run TestReadmeVendorTable`; CI fails while they differ.
+The vendor table in [docs/vendors.md](docs/vendors.md) is generated from this list. After adding a vendor, refresh it with `SCANNER_UPDATE_README=1 go test ./internal/scanner -run TestReadmeVendorTable`; CI fails while they differ.
 
 Every rule needs a test. Copy a case from `internal/scanner/regress5_test.go`: a few lines of fake source that call the vendor, and the tier you expect (`TierCalled` when product code builds a client or sends a request). Add a second case for a mention that must *not* count, if the vendor's name or host is easy to confuse. Use fake keys only.
 

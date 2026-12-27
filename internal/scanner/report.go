@@ -407,7 +407,7 @@ func SizeSkipped(inv *Inventory, n int) []string {
 	for _, t := range inv.Truncated {
 		for _, why := range []string{": skipped, larger than", ": skipped, data file larger than", ": skipped, more than", ": cut short ("} {
 			if i := strings.LastIndex(t, why); i > 0 && len(out) < n {
-				out = append(out, "`"+t[:i]+"`")
+				out = append(out, mdCode(t[:i]))
 				break
 			}
 		}
@@ -1002,7 +1002,7 @@ func WriteQuestionnaire(out io.Writer, inv *Inventory) error {
 	for _, p := range inv.Providers {
 		if p.Kind != "framework" && p.Kind != "self-hosted" && !IsLocal(p.ID) {
 			// One row per column: an ORM schema (.prisma, models.py) before the SQL
-			// migrations generated from it (leads QA: trigger.dev listed apiKey twice).
+			// migrations generated from it (QA: trigger.dev listed apiKey twice).
 			all := ev(kind("db-key-column"))
 			sort.SliceStable(all, func(a, b int) bool {
 				return !strings.HasSuffix(all[a].File, ".sql") && strings.HasSuffix(all[b].File, ".sql")

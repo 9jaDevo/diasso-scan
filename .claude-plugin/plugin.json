@@ -1,7 +1,7 @@
 {
   "name": "diasso-scan",
   "displayName": "Diasso Scan",
-  "version": "0.5.20",
+  "version": "0.5.21",
   "description": "Lists the AI vendors and models a repo calls, with the file and line for each. Also drafts an AI subprocessor table and AI questionnaire answers.",
   "author": {
     "name": "Diasso",
@@ -25,5 +25,9 @@
         "${CLAUDE_PROJECT_DIR}"
       ]
     }
-  }
+  },
+  "privacyPolicyUrl": "https://diasso.dev/privacy.html",
+  "documentationUrl": "https://github.com/diasso-dev/diasso-scan#readme",
+  "supportUrl": "https://diasso.dev/contact/",
+  "icon": "./.claude-plugin/icon.png"
 }

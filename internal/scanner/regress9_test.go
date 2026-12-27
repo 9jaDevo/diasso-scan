@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// Regression fixtures from the cloud bench (team/bench/BUGS.md: run 2 N2, N3,
+// Regression fixtures from the cloud bench (bench notes: run 2 N2, N3,
 // N5; run 3 Q1, Q2, Q6; older items 4 and 7). Made-up code only.
 
 // draftRow returns one question's section of ai-questionnaire-draft.md.

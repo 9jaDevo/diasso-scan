@@ -9,9 +9,8 @@ import (
 	"testing"
 )
 
-// Young-startup lead hunt 2026-12-19 (gtm/proof/YOUNG-LEADS-1219.md, the 15
-// scanner issues at the bottom). Each test reproduces one issue from the
-// company's repo at its pinned commit, then checks that a real product call of
+// Field test 2026-12-19 on 15 open-source repos. Each test reproduces one
+// issue at the repo's pinned commit, then checks that a real product call of
 // the same shape still counts. Hosts are fakes unless a vendor's.
 
 func notCalled(t *testing.T, inv *Inventory, ids ...string) {
@@ -26,7 +25,7 @@ func notCalled(t *testing.T, inv *Inventory, ids ...string) {
 // #1 Onlook: account pages opened in a browser (claude.ai, chatgpt.com) were
 // "sent" because a ternary `? CLAUDE_USAGE_URL : CLAUDE_BILLING_URL` read like
 // a url-named key. A host in a !== comparison stays a mention.
-func TestYoung1WebLinksInTernary(t *testing.T) {
+func TestField1WebLinksInTernary(t *testing.T) {
 	inv, _ := scanTree(t, map[string]string{
 		"apps/studio/src/renderer/src/agents/accountLinks.ts": "const CLAUDE_USAGE_URL = 'https://claude.ai/settings/usage';\n" +
 			"const CLAUDE_BILLING_URL = 'https://claude.ai/settings/billing';\n" +
@@ -53,7 +52,7 @@ func TestYoung1WebLinksInTernary(t *testing.T) {
 
 // #2 Traceroot: the pi-ai library's getModel("anthropic", ...) and the Daytona
 // sandbox SDK were missed.
-func TestYoung2PiAIAndDaytona(t *testing.T) {
+func TestField2PiAIAndDaytona(t *testing.T) {
 	inv, _ := scanTree(t, map[string]string{
 		"frontend/packages/core/src/model-resolver.ts": "import { getModel } from \"@earendil-works/pi-ai/compat\";\n" +
 			"import type { Api, Model } from \"@earendil-works/pi-ai\";\n\n" +
@@ -85,7 +84,7 @@ func TestYoung2PiAIAndDaytona(t *testing.T) {
 
 // #3 Supermemory: an example file (claude-memory-simple-example.ts) and the
 // SDK's demo app (apps/sdk-playground) are not the product.
-func TestYoung3ExampleFileAndSDKPlayground(t *testing.T) {
+func TestField3ExampleFileAndSDKPlayground(t *testing.T) {
 	inv, _ := scanTree(t, map[string]string{
 		"packages/tools/src/claude-memory-simple-example.ts": "import Anthropic from '@anthropic-ai/sdk';\n\nconst anthropic = new Anthropic();\n" +
 			"export async function main() {\n  return anthropic.messages.create({ model: 'claude-sonnet-4-5', max_tokens: 100, messages: [] });\n}\n",
@@ -108,7 +107,7 @@ func TestYoung3ExampleFileAndSDKPlayground(t *testing.T) {
 
 // #4 Notte: a plain PostHog client stored in a variable named posthog_client is
 // product analytics, not PostHog's LLM analytics.
-func TestYoung4PlainPostHogClientVar(t *testing.T) {
+func TestField4PlainPostHogClientVar(t *testing.T) {
 	inv, _ := scanTree(t, map[string]string{
 		"packages/notte-core/src/notte_core/telemetry.py": "import posthog\n\n\ndef _clients():\n    posthog_client = _posthog_client()\n" +
 			"    return posthog_client\n\n\ndef capture(event):\n    posthog_client = _clients()\n    posthog_client.capture(event)\n",
@@ -122,7 +121,7 @@ func TestYoung4PlainPostHogClientVar(t *testing.T) {
 }
 
 // #5 Zero: Cloudflare Workers AI through the AI binding (env.AI.run('@cf/...')).
-func TestYoung5WorkersAIBinding(t *testing.T) {
+func TestField5WorkersAIBinding(t *testing.T) {
 	inv, _ := scanTree(t, map[string]string{
 		"apps/server/src/thread-workflow-utils/workflow-functions.ts": "export async function summarize(env: Env, text: string) {\n" +
 			"  const response = await env.AI.run('@cf/meta/llama-4-scout-17b-16e-instruct', {\n    messages: [{ role: 'user', content: text }],\n  });\n  return response;\n}\n",
@@ -143,7 +142,7 @@ func TestYoung5WorkersAIBinding(t *testing.T) {
 
 // #9 Cognee: a code call inside a JSON data string (a conformance case) is not
 // a call. Product code calling the same constructor still counts.
-func TestYoung9CodeInJSONString(t *testing.T) {
+func TestField9CodeInJSONString(t *testing.T) {
 	inv, _ := scanTree(t, map[string]string{
 		"integrations/conformance/capture_policy_cases.json": "{\n  \"cases\": [\n    {\n" +
 			"      \"source\": \"tok = AutoTokenizer.from_pretrained(\\\"bert-base\\\")\",\n" +
@@ -159,7 +158,7 @@ func TestYoung9CodeInJSONString(t *testing.T) {
 
 // #11 Rowboat: Maritime (micro-VM hosting for managed agents) had no vendor
 // row; its base URL reaches fetch through a parameter default.
-func TestYoung11Maritime(t *testing.T) {
+func TestField11Maritime(t *testing.T) {
 	inv, _ := scanTree(t, map[string]string{
 		"apps/harbor/packages/server/src/connectors/maritime/api.ts": "export const MARITIME_API = 'https://api.maritime.sh';\n\n" +
 			"export function maritimeApi(key: string, base = MARITIME_API): MaritimeApi {\n  const headers = { authorization: `Bearer ${key}` };\n" +
@@ -180,7 +179,7 @@ func TestYoung11Maritime(t *testing.T) {
 // Langfuse / LangSmith / Braintrust account) and an onboarding .env snippet
 // (IBM watsonx) are not calls. Regional hosts (hipaa.cloud.langfuse.com,
 // apac.api.smith.langchain.com, api-eu.braintrust.dev) are those vendors.
-func TestYoung12ImportRegionsAndEnvSnippet(t *testing.T) {
+func TestField12ImportRegionsAndEnvSnippet(t *testing.T) {
 	inv, _ := scanTree(t, map[string]string{
 		"packages/domain/imports/src/entities/import-region.ts": "export const LANGFUSE_REGION_DEFINITIONS = {\n" +
 			"  eu: { label: \"EU\", baseUrl: \"https://cloud.langfuse.com\" },\n  \"hipaa-us\": { label: \"HIPAA\", baseUrl: \"https://hipaa.cloud.langfuse.com\" },\n}\n" +
@@ -213,7 +212,7 @@ func TestYoung12ImportRegionsAndEnvSnippet(t *testing.T) {
 // #7 Laminar (open class X1): the repo traces its own app with its own SDK.
 // The row keeps its tier (mem0 and langfuse really call their own cloud) and
 // says it looks like the repo's own product; other vendors get no such note.
-func TestYoung7OwnProductNote(t *testing.T) {
+func TestField7OwnProductNote(t *testing.T) {
 	inv, _ := scanTree(t, map[string]string{
 		"package.json": "{\n  \"name\": \"lmnr\",\n  \"private\": true\n}\n",
 		"frontend/instrumentation.ts": "export async function register() {\n  if (process.env.LMNR_PROJECT_API_KEY) {\n" +
@@ -232,7 +231,7 @@ func TestYoung7OwnProductNote(t *testing.T) {
 // minutes. JSON / YAML data over 256 KB is skipped and listed, and every
 // size skip is counted, past the 100 lines truncated keeps. Code files and
 // data under the cap are read as before.
-func TestYoung13DataFileCap(t *testing.T) {
+func TestField13DataFileCap(t *testing.T) {
 	big := "{\n  \"providers\": [\n" + strings.Repeat("    {\"name\": \"x\", \"baseUrl\": \"https://api.fireworks.ai/inference/v1\"},\n", 4000) + "  ]\n}\n"
 	code := "import OpenAI from 'openai';\nconst client = new OpenAI();\nexport const ask = (p: string) => client.chat.completions.create({ model: 'gpt-5', messages: [{ role: 'user', content: p }] });\n" +
 		strings.Repeat("export const pad = 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx';\n", 3500)
@@ -265,7 +264,7 @@ func TestYoung13DataFileCap(t *testing.T) {
 // #13: the literal prefilter in front of the per-line rule regexes never
 // skips a line a rule matches. Every rule has literals, and every fixture line
 // a rule matches passes its prefilter.
-func TestYoung13RuleHints(t *testing.T) {
+func TestField13RuleHints(t *testing.T) {
 	type rule struct {
 		re *regexp.Regexp
 		h  litHint
@@ -343,7 +342,7 @@ func TestYoung13RuleHints(t *testing.T) {
 	}
 }
 
-// Cloud bench run 10 (v0.3.4, team/bench/BUGS.md AA1-AA8).
+// Cloud bench run 10 (v0.3.4, bench notes AA1-AA8).
 
 // AA1 big-AGI: a host constant reached through an env fallback
 // (`process.env.X || CONST`, `os.environ.get("X", CONST)`) is sent.

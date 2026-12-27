@@ -31,9 +31,9 @@ type provider struct {
 // 6 = v0.3.3, 7 = v0.3.4, 8 = v0.4.1, 9 = v0.4.2, 10 = v0.5.1, 11 = v0.5.2,
 // 12 = v0.5.3, 13 = v0.5.4, 14 = v0.5.7, 15 = v0.5.8, 16 = v0.5.10, 17 = v0.5.11,
 // 18 = v0.5.12, 19 = v0.5.13, 20 = v0.5.14, 21 = v0.5.15, 22 = v0.5.16,
-// 23 = v0.5.17, 24 = v0.5.18, 25 = v0.5.19, 26 = v0.5.20
+// 23 = v0.5.17, 24 = v0.5.18, 25 = v0.5.19, 26 = v0.5.20, 27 = v0.5.21
 // (inventories before v0.2.0 carry no version).
-const RulesVersion = 26
+const RulesVersion = 27
 
 // ponytail: a static table, not a plugin system. Adding a vendor = one entry
 // here (+ a model family below if it has proprietary model ids).
@@ -346,7 +346,7 @@ var providers = []provider{
 	{ID: "cursor", Name: "Cursor (Background Agents API)", Kind: "llm", Env: []string{"CURSOR_API_KEY"}, Hosts: []string{`api\.cursor\.com`}, Web: []string{`(?:www\.)?cursor\.com`}},
 	{ID: "e2b", Name: "E2B (agent sandboxes)", Kind: "sandbox", Py: []string{"e2b", "e2b_code_interpreter"}, Pip: []string{"e2b", "e2b-code-interpreter"},
 		NPM: []string{"e2b", "@e2b/code-interpreter"}, Env: []string{"E2B_API_KEY"}, Hosts: []string{`api\.e2b\.(?:app|dev)`}},
-	// Young-startup hunt 1219: Daytona sandboxes (Traceroot runs its RCA agent's
+	// Field test 1219: Daytona sandboxes (Traceroot runs its RCA agent's
 	// code there) and Maritime micro-VMs (Rowboat hosts managed agents there).
 	{ID: "daytona", Name: "Daytona (agent sandboxes)", Kind: "sandbox", Go: []string{"github.com/daytona/clients/sdk-go"}, Py: []string{"daytona", "daytona_sdk"}, Pip: []string{"daytona", "daytona-sdk"},
 		NPM: []string{"@daytonaio/sdk", "@daytona/sdk"}, Env: []string{"DAYTONA_API_KEY"}, Hosts: []string{`(?:(?:proxy|analytics)\.)?app\.daytona\.io`}},
@@ -430,12 +430,12 @@ var providers = []provider{
 		Calls: []string{`/api/public/otel\b`, `\bLangfuseSpanProcessor\(`, `\bLangfuseExporter\(`},
 		Note:  "Tracing: receives prompts and outputs. Can be self-hosted: a subprocessor only on Langfuse Cloud."},
 	// Product analytics / error monitoring that also take prompts and outputs:
-	// only their AI features count (leads QA A2, T3), never the plain SDK.
+	// only their AI features count (QA A2, T3), never the plain SDK.
 	{ID: "posthog-ai", Name: "PostHog (LLM analytics)", Kind: "observability", Go: []string{"github.com/posthog/posthog-go/otel"},
 		Py: []string{"posthog.ai"}, NPM: []string{"@posthog/ai"},
 		// posthog_client= is the keyword PostHog's AI wrappers take (OpenAI(...,
 		// posthog_client=ph)); a spaced assignment (Notte's posthog_client =
-		// _posthog_client(), plain product analytics) is not (young hunt 1219 #4).
+		// _posthog_client(), plain product analytics) is not (field test 1219 #4).
 		Calls: []string{`\bposthog_client=\w`, `["']\$ai_(?:generation|trace|span|embedding)["']`, `/i/v0/ai/otel\b`},
 		Note:  "LLM analytics: receives the prompts and outputs of traced calls unless privacy mode is on."},
 	{ID: "sentry-ai", Name: "Sentry (AI agent monitoring)", Kind: "observability",
@@ -540,7 +540,7 @@ type vendorCall struct {
 }
 
 // litHint: literals one of which every match of a rule contains, so a line
-// without any of them skips the regex (young hunt 1219 #13: the per-line rule
+// without any of them skips the regex (field test 1219 #13: the per-line rule
 // regexes made Corsair's 70k-file scan run for 20 minutes). ok=false: no
 // such literals, always run. fold: compare lowercased.
 type litHint struct {
@@ -891,7 +891,7 @@ var families = []family{
 // inference profile "eu.anthropic.claude-...". Group 1 is the geo prefix.
 // Newer ids drop the -vN suffix ("zai.glm-4.7-flash", "openai.gpt-oss-120b-1:0");
 // those need a hyphen and a digit, so "openai.types" or "meta.description" is
-// never a model (leads QA F2).
+// never a model (QA F2).
 var bedrockModel = regexp.MustCompile(`^(?:(us|eu|apac|global|us-gov)\.)?(?:(?:anthropic|amazon|meta|cohere|mistral|ai21|deepseek|qwen|openai|writer|stability)\.[\w.:-]+-v\d[\w.:-]*|(?:zai|moonshot|minimax|qwen|deepseek|openai|mistral|meta|google|nvidia)\.[a-z][\w.]*-[\w.:-]*\d[\w.:-]*)$`)
 
 // routePrefix: "<router>/<model>" ids (LiteLLM, OpenRouter, Fireworks). A prefix
@@ -987,7 +987,7 @@ var (
 	zdrRe       = hinted(`(?i)data_collection["']?\s*[:=]\s*["']deny|\bzdr["']?\s*[:=]\s*true|(?:zero_?data_?retention|zeroDataRetention)["']?\s*[:=]\s*(?:true|True|1)\b`)
 	filePurpose = regexp.MustCompile(`\bpurpose["']?\s*[:=]\s*["'](fine-tune|batch|assistants|vision|user_data|evals)["']`)
 	// traceAttrRe: prompts or outputs put on a trace span (Langfuse / OpenTelemetry
-	// GenAI attributes), or AI SDK / Sentry telemetry that records them (leads QA C4, T3).
+	// GenAI attributes), or AI SDK / Sentry telemetry that records them (QA C4, T3).
 	traceAttrRe = hinted(`\blangfuse\.observation\.(?:input|output)\b|\bgen_ai\.(?:prompt|completion|input\.messages|output\.messages|request\.messages|response\.text|system_instructions)\b|\brecord(?:Inputs|Outputs)["']?\s*:\s*true\b|\binclude_prompts\s*=\s*True\b|\bexperimental_telemetry\s*:\s*\{\s*isEnabled\s*:\s*true\b`)
 	promptLogRe = hinted(`(?i)\b(?:logger|logging|log|console|slog|logrus|zap|fmt\.(?:print|fprint|sprint)\w*|log\.print\w*)(?:\.\w+)?\s*\((.*)`)
 	promptVarRe = regexp.MustCompile(`(?i)(?:^|[^\w.])(prompt|prompts|messages|user_input|user_prompt|system_prompt|input_text|completion|response\.choices|response\.content|resp\.choices)\b`)
@@ -1020,7 +1020,7 @@ var appSignals = []appSignal{
 	{"mcp", regexp.MustCompile(`@modelcontextprotocol/(?:sdk|client|server|core)\b|^\s*(?:from\s+mcp(?:\.\w+)*\s+import|import\s+mcp\b)|github\.com/mark3labs/mcp-go|github\.com/modelcontextprotocol/go-sdk|"mcpServers"|\bmcp_servers\b|["']type["']\s*:\s*["']mcp["']|\bMultiServerMCPClient\(|\bMCPServer\w*\(|\bFastMCP\(|\bdefine_mcp\(|langchain_mcp_adapters|\bMCPClient\(|\b(?:experimental_)?createMCPClient\(|["'\x60]https?://[^"'\s\x60]*/mcp/?["'\x60]|["'\x60]https?://[^/"'\s\x60]+/mcp/[^"'\s\x60]*["'\x60]`), false, false}, // the last: an MCP server below /mcp, which scanFile drops as a URL (run 8 X3)
 	{"tool-definition", regexp.MustCompile(`^\s*@(?:tool|function_tool|mcp\.tool|server\.tool|app\.tool)\b|\.bind_?[tT]ools\(|\bcreate_react_agent\(|\bcreate_(?:deep_)?agent\(|\bdefine_deep_agent\(|\bAgentExecutor\(|\bFunctionTool(?:\.from_defaults)?\(|\.from_tools\(|\bStructuredTool\b|\btools\s*[:=]\s*\[\s*[^\]\s]|\btools:\s*\{\s*\w+\s*(?:,|\}|:\s*\w+\()|\btool\(\s*\{|\bactiveTools\b|\bfunction_?[dD]eclarations\b|["']type["']\s*:\s*["']function["']`), true, true},
 	{"kill-switch", regexp.MustCompile(`(?i)\b(?:(?:enable|disable)_?(?:ai|llm|gpt|openai|anthropic|genai|copilot)(?:_?features?)?|(?:ai|llm|gpt|genai|copilot)[_.-]?(?:features?[_.-]?)?(?:enabled|disabled|kill_?switch)|is_?ai_?enabled|aiEnabled|isAIEnabled|llmEnabled)\b` +
-		// Leads QA F6: AI_GATEWAY_ENABLED, DASHBOARD_AGENT_ENABLED, aiGatewayEnabled, and
+		// QA F6: AI_GATEWAY_ENABLED, DASHBOARD_AGENT_ENABLED, aiGatewayEnabled, and
 		// an early return on a missing AI key (if (!env.OPENAI_API_KEY)). Case-sensitive
 		// so EMAIL_ENABLED / detailEnabled stay out.
 		`|(?-i:\b(?:[A-Z0-9]+_)*(?:AI|LLM|GPT|GENAI|AGENT|COPILOT)(?:_[A-Z0-9]+)*_(?:ENABLED|DISABLED)\b|\b[a-z]*(?:ai|Ai|AI|llm|Llm|agent|Agent)(?:[A-Z][a-z0-9]*)*(?:Enabled|Disabled)\b|\bif\s*\(?\s*(?:!\s*|not\s+)[\w.]*(?:OPENAI|ANTHROPIC|GEMINI|GOOGLE_AI|MISTRAL|COHERE|GROQ|XAI|DEEPSEEK|AI)_API_KEY\b)`), false, false},

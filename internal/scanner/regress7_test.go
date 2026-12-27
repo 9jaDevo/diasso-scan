@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// Regression fixtures from the cloud bench (team/bench/BUGS.md, 20 public
+// Regression fixtures from the cloud bench (bench notes, 20 public
 // repos): non-AI hosts, generic vector-store methods, dev config, frontend and
 // notebook files, open-weights ids, Milvus.
 

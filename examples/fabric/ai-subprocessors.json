@@ -10,8 +10,8 @@
   "truncated": [
     "scripts/pattern_descriptions/pattern_extracts.json: skipped, data file larger than 256 KB"
   ],
-  "tool_version": "v0.5.20",
-  "rules_version": 26,
+  "tool_version": "v0.5.21",
+  "rules_version": 27,
   "providers": [
     {
       "id": "aimlapi",
@@ -4706,7 +4706,7 @@
       "file": "internal/tools/parallel/parallel.go",
       "line": 16,
       "kind": "mcp",
-      "match": "\"https://mcp.parallel.ai/mcp\""
+      "match": "mcp.parallel.ai"
     },
     {
       "file": "internal/tools/searchapi/searchapi.go",

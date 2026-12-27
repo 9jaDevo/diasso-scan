@@ -11,8 +11,8 @@ import (
 	"unicode/utf16"
 )
 
-// Regression fixtures from the Mac QA of 2026-12-19 (docs/QA-1219-scanner.md:
-// H1, M1-M6, L3, L4, L10, L11) and bench run 4 (team/bench/BUGS.md S1).
+// Regression fixtures from the Mac QA of 2026-12-19 (
+// H1, M1-M6, L3, L4, L10, L11) and bench run 4 (bench notes S1).
 // Made-up code only.
 
 // nb wraps Python lines as one notebook code cell, plus optional output data.
@@ -348,9 +348,9 @@ func TestDemoGaps(t *testing.T) {
 	}
 }
 
-// Lead-repo gaps (docs/QA-1219-leads-scanner.md, trigger.dev at 33ff850),
+// QA gaps (trigger.dev at 33ff850),
 // made-up fixtures.
-func TestLeadsF1SampleWebhookBodies(t *testing.T) {
+func TestQAF1SampleWebhookBodies(t *testing.T) {
 	sample := "export const samples = [\n  {\n    provider: \"langfuse\",\n    body: {\n      event: {\n" +
 		"        url: \"https://cloud.langfuse.com/project/p1/evals/e1\",\n      },\n    },\n  },\n];\n"
 	inv, _ := scanTree(t, map[string]string{
@@ -361,7 +361,7 @@ func TestLeadsF1SampleWebhookBodies(t *testing.T) {
 	wantTiers(t, inv, map[string]string{"langfuse": TierMentioned, "openai": TierCalled})
 }
 
-func TestLeadsF2BedrockSignedFetch(t *testing.T) {
+func TestQAF2BedrockSignedFetch(t *testing.T) {
 	inv, _ := scanTree(t, map[string]string{
 		"app/services/aiGateway/bedrock.server.ts": "import { AwsClient } from \"aws4fetch\";\nconst region = env.AI_GATEWAY_BEDROCK_REGION;\n" +
 			"export async function invokeBedrock(body) {\n  const signer = new AwsClient({ region, service: \"bedrock\" });\n" +
@@ -391,7 +391,7 @@ func TestLeadsF2BedrockSignedFetch(t *testing.T) {
 	}
 }
 
-func TestLeadsF3SeedStorybookCatalog(t *testing.T) {
+func TestQAF3SeedStorybookCatalog(t *testing.T) {
 	inv, _ := scanTree(t, map[string]string{
 		"apps/webapp/app/ai.server.ts":                               "import OpenAI from \"openai\";\nconst c = new OpenAI();\nc.chat.completions.create({ model: \"gpt-4o-mini\", messages });\n",
 		"apps/webapp/app/bedrock.ts":                                 "import { BedrockRuntimeClient } from \"@aws-sdk/client-bedrock-runtime\";\nconst b = new BedrockRuntimeClient({});\n",
@@ -414,7 +414,7 @@ func TestLeadsF3SeedStorybookCatalog(t *testing.T) {
 	}
 }
 
-func TestLeadsF6KillSwitches(t *testing.T) {
+func TestQAF6KillSwitches(t *testing.T) {
 	_, all := scanTree(t, map[string]string{
 		"app/env.server.ts":     "const Env = z.object({\n  DASHBOARD_AGENT_ENABLED: z.string().default(\"0\"),\n  AI_GATEWAY_ENABLED: z.string().default(\"0\"),\n});\n",
 		"app/gateway.server.ts": "import OpenAI from \"openai\";\nexport async function gate(org) {\n  if (!org.aiGatewayEnabled) return false;\n  return new OpenAI();\n}\n",
@@ -430,7 +430,7 @@ func TestLeadsF6KillSwitches(t *testing.T) {
 	}
 }
 
-func TestLeadsF7ResponsesStoreDefault(t *testing.T) {
+func TestQAF7ResponsesStoreDefault(t *testing.T) {
 	_, all := scanTree(t, map[string]string{
 		"package.json":   "{\n  \"dependencies\": {\n    \"@ai-sdk/openai\": \"^3.0.1\",\n    \"ai\": \"^6.0.0\"\n  }\n}\n",
 		"app/payload.ts": "import { openai } from \"@ai-sdk/openai\";\nimport { generateText } from \"ai\";\nconst r = await generateText({ model: openai(\"gpt-4o-mini\"), prompt });\n",
@@ -451,7 +451,7 @@ func TestLeadsF7ResponsesStoreDefault(t *testing.T) {
 }
 
 // A key column in an ORM schema and in the SQL migration made from it is one row.
-func TestLeadsKeyColumnOnce(t *testing.T) {
+func TestQAKeyColumnOnce(t *testing.T) {
 	_, all := scanTree(t, map[string]string{
 		"app/ai.ts":                            "import OpenAI from \"openai\";\nconst c = new OpenAI();\n",
 		"db/prisma/schema.prisma":              "model Env {\n  id     String @id\n  apiKey String @unique\n}\n",

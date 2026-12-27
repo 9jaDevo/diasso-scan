@@ -4,6 +4,15 @@ All notable changes to Diasso Scan, called ai-inventory before v0.4.0. Versions 
 
 ## Unreleased
 
+## v0.5.21 (2026-12-28)
+
+Update if your code holds MCP server URLs with a key in them. Earlier versions copied up to 60 characters of such a URL into `ai-subprocessors.json` and `ai-questionnaire-draft.md`, so a key in the path or the query could end up in a report. If you shared one of those files, search it for `://` and replace any key you find. Nothing was sent anywhere: the scan runs on your machine.
+
+- MCP server URLs are reported by host only.
+- A user name, password or token written before the `@` in a URL is dropped before the rules read the line. It could be reported as the vendor's host, in every report, the CycloneDX file and the MCP answers.
+- The name of a file over the size limit is quoted in the warning and the reports, like every other path. A line break in it could start a new line in a CI log.
+- Browserbase is in the vendor table: its Node and Python SDKs, requests to `api.browserbase.com`, and Playwright connections to `connect.browserbase.com`. (#99) @9jaDevo added this in #100. Thank you.
+
 ## v0.5.20 (2026-12-27)
 
 - A model name after an empty or one-letter string on the same line is read, as in `new Agent({ name: "a", model: "openai/gpt-5" })`. It was skipped before.
@@ -517,7 +526,7 @@ Fixes from a hand check of our 50-app report (AI vendors in 50 open-source AI ap
 - Rules version 2 (`rules_version` in the JSON). A `--diff` against a v0.2.0 baseline lists vendors found only by the new rules as "added (scanner update)", which does not trip `--fail-on-added`.
 - The README is shorter. Flags, the JSON schema, Action inputs, install steps and the full list of limits moved to [`docs/`](docs/). The README's vendor table is generated from the rules, and a test fails when they drift.
 
-Fixes from a second QA run on five lead repos (Chatwoot, Activepieces, Twenty, Skyvern, Windmill) and from bench run 5 (open-webui, dify, Flowise, onyx, langflow, quivr).
+Fixes from a second QA run on five open-source repos (Chatwoot, Activepieces, Twenty, Skyvern, Windmill) and from bench run 5 (open-webui, dify, Flowise, onyx, langflow, quivr).
 
 - Ruby is read: `.rb` files, more gems (`ruby_llm`, `ruby-anthropic`, `gemini-ai`, `langfuse`, `firecrawl-sdk` and others), `OpenAI::Client.new` / `Anthropic::Client.new` (with `uri_base:` / `base_url:`), `Aws::BedrockRuntime::Client.new`, langchainrb `Langchain::LLM::*` classes, RubyLLM `config.<provider>_api_key` and `provider: :openrouter`, ruby-openai `chat(parameters:)` / `audio.transcribe`, HTTParty and Faraday requests, `ENV.fetch("X", "https://...")` defaults, and Rails `*.yml.erb`. `_spec.rb` / `_test.rb` files are tests. Chatwoot: 1 vendor Called (Langfuse) before, 4 now (OpenAI, OpenRouter, Firecrawl, Langfuse).
 - Rust is read: `.rs` files and `Cargo.toml` (async-openai, rig, AWS Bedrock SDK, qdrant-client and others), `use` imports, base-URL constants (`pub const X_BASE_URL: &str = "..."`), rig `<provider>::Client::from_env()`, async-openai `Client::with_config(...with_api_base(...))`, `.chat().create(...)`. `#[cfg(test)]` modules are skipped. A vendor URL returned by a function named for a base URL or endpoint (`AIProvider::Groq => Ok("https://api.groq.com/...")` in `get_base_url`, or a Python `return`) is an address.

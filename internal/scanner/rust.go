@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// Rust (leads QA W1): Cargo.toml crates, `use` imports, base-URL constants
+// Rust (QA W1): Cargo.toml crates, `use` imports, base-URL constants
 // and requests (shared host rules), rig and async-openai clients.
 // ponytail: line regexes; a lifetime ('a) can confuse the per-line quote
 // tracking of comments, which only loses evidence on that line.
