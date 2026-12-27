@@ -188,3 +188,29 @@ jobs:
           }
           push homebrew-tap "$HOMEBREW_TAP_DEPLOY_KEY" Formula/diasso-scan.rb
           push scoop-bucket "$SCOOP_BUCKET_DEPLOY_KEY" bucket/diasso-scan.json
+
+  # Wheels on PyPI (`uvx diasso-scan`, `pipx install diasso-scan`) from the released
+  # archives, by trusted publishing: no token is stored. Off until the repository
+  # variable PYPI is "true".
+  pypi:
+    needs: release
+    if: ${{ !failure() && !cancelled() && vars.PYPI == 'true' }}
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write # PyPI trusted publishing
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D "$RUNNER_TEMP/rel" -p checksums.txt -p '*.tar.gz' -p '*.zip'
+          python3 -I scripts/registry_packages.py "$TAG" "$RUNNER_TEMP/rel" out
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: out/pypi
+          skip-existing: true

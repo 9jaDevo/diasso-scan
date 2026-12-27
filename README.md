@@ -144,6 +144,8 @@ Cursor, in `.cursor/mcp.json`:
 }
 ```
 
+In Claude itself, [add Diasso from the Claude directory](https://claude.ai/directory/connectors/diasso). That one runs on our server and reads public GitHub repos only.
+
 There's also a Claude Code plugin (`/plugin marketplace add diasso-dev/diasso-scan`) and a bundle for Claude Desktop. VS Code, Codex and an `AGENTS.md` snippet are in [docs/agents.md](docs/agents.md).
 
 ## What it finds

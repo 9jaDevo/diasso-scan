@@ -4,6 +4,10 @@ All notable changes to Diasso Scan, called ai-inventory before v0.4.0. Versions 
 
 ## Unreleased
 
+- xAI is detected from `@xai-official/sdk` too, the older name of `@grok/sdk` on npm. (#89) @Anshieee added this in #92. Thank you.
+- Baseten has its own row. An OpenAI client pointed at `inference.baseten.co` used to be reported as OpenAI. (#91) @Anshieee added this in #93. Thank you.
+- The `serpapi` and `turbopuffer` Ruby gems count, and `SerpApi::Client.new` and `Turbopuffer::Client.new` are calls. (#88) @Anshieee added this in #94. Thank you.
+
 ## v0.5.17 (2026-12-27)
 
 Outside contributors sent four of these fixes. Rust Bedrock calls are read now. So are imports under an alias and Python imports written over several lines. About 90 more packages count. Rules are at version 23, so a diff against an older baseline prints a rules note.
