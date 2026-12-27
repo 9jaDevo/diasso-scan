@@ -18,15 +18,17 @@ If the diasso-scan MCP tools are connected, call them:
 
 Pass `path` when the repo is not the project root. Pass `ignore` globs for vendored code or fixtures.
 
-Otherwise use the CLI. Check `diasso-scan --version`; if it's missing, install it with `go install github.com/diasso-dev/diasso-scan@latest` (needs Go 1.24+) or a release binary from https://github.com/diasso-dev/diasso-scan/releases. Then:
+Otherwise use the CLI. `uvx` runs it from PyPI without installing anything:
 
 ```sh
-diasso-scan PATH --out /tmp/diasso-scan
+uvx diasso-scan PATH --out /tmp/diasso-scan
 ```
+
+Without uv, use `pipx run diasso-scan`, `brew install diasso-dev/tap/diasso-scan`, `go install github.com/diasso-dev/diasso-scan@latest` (Go 1.24+) or a binary from https://github.com/diasso-dev/diasso-scan/releases.
 
 Read `/tmp/diasso-scan/AI-SUBPROCESSORS.md`, `ai-questionnaire-draft.md` and `ai-subprocessors.json`. It reads files only and never runs the scanned code.
 
-To check a branch for a new vendor: scan the base branch to `base.json`, then run `diasso-scan . --diff base.json --fail-on-added` (exit 3 means a vendor was added).
+To check a branch for a new vendor: scan the base branch to `base.json`, then run `uvx diasso-scan . --diff base.json --fail-on-added` (exit 3 means a vendor was added). To do that on every pull request, the repo has a GitHub Action: https://github.com/diasso-dev/diasso-scan/blob/main/docs/github-action.md.
 
 ## Present the results
 

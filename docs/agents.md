@@ -20,8 +20,16 @@ Each tool takes an optional `path` (default: the project directory) and `ignore`
 
 ## Install the binary
 
+With [uv](https://docs.astral.sh/uv/) there is nothing to install: use `uvx diasso-scan mcp` as the command in any config below. For Claude Code:
+
 ```sh
-go install github.com/diasso-dev/diasso-scan@latest
+claude mcp add diasso-scan -- uvx diasso-scan mcp
+```
+
+To have the binary on your `PATH`:
+
+```sh
+pipx install diasso-scan   # or: go install github.com/diasso-dev/diasso-scan@latest
 ```
 
 Or take a binary from [Releases](https://github.com/diasso-dev/diasso-scan/releases) and put it on your `PATH` ([install notes](install.md)). The configs below call `diasso-scan` by name.
@@ -99,10 +107,10 @@ For agents that read `AGENTS.md` (Codex, Cursor, Copilot and others), add this t
 ## AI vendors and subprocessors
 
 To answer which AI or LLM vendors this code sends data to, list AI subprocessors, or draft the
-AI section of a security questionnaire, run `diasso-scan . --out /tmp/diasso-scan` (or call the
+AI section of a security questionnaire, run `uvx diasso-scan . --out /tmp/diasso-scan` (or call the
 diasso-scan MCP tools) and work from `AI-SUBPROCESSORS.md` and `ai-questionnaire-draft.md`.
 Only "called in code" vendors are subprocessors; the other tiers are for a person to confirm.
-Install: `go install github.com/diasso-dev/diasso-scan@latest`.
+Without uv: `pipx run diasso-scan`, or `go install github.com/diasso-dev/diasso-scan@latest`.
 ```
 
 ## Try it by hand

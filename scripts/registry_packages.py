@@ -22,7 +22,11 @@ It covers LLM APIs like OpenAI and Anthropic, plus vector stores and tracing too
 
 This package holds the same binaries as the [GitHub release](https://github.com/diasso-dev/diasso-scan/releases). There is no install script.
 
+To fail a pull request that adds an AI vendor, use the [GitHub Action](https://github.com/diasso-dev/diasso-scan/blob/main/docs/github-action.md). As an MCP server: `{run} mcp`.
+
 Docs and source: https://github.com/diasso-dev/diasso-scan (MIT)
+
+<!-- mcp-name: io.github.diasso-dev/diasso-scan -->
 """
 LAUNCHER = """#!/usr/bin/env node
 const { spawnSync } = require('child_process');

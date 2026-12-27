@@ -1,5 +1,15 @@
 # Install
 
+## Python (uv or pipx)
+
+Run it without installing:
+
+```
+uvx diasso-scan .
+```
+
+Or install it with `pipx install diasso-scan`. The [PyPI package](https://pypi.org/project/diasso-scan/) holds the same Go binary, for Linux, macOS and Windows on amd64 and arm64.
+
 ## Go
 
 With Go 1.24 or later:

@@ -21,9 +21,8 @@ Lists the AI vendors and models a codebase calls, with the file and line for eac
 </div>
 
 ```console
-$ go install github.com/diasso-dev/diasso-scan@latest
 $ git clone --depth 1 https://github.com/diasso-dev/notes-ai-demo
-$ diasso-scan notes-ai-demo
+$ uvx diasso-scan notes-ai-demo
 Anthropic                           8 refs  claude-haiku-5-5
 Langfuse                           12 refs  -
 OpenAI                             14 refs  gpt-6-luna, text-embedding-3-small
@@ -48,11 +47,21 @@ How is this different from an SBOM or AI-BOM? Those list the AI packages you dep
 
 ## Install
 
+Run it from [PyPI](https://pypi.org/project/diasso-scan/) without installing, using [uv](https://docs.astral.sh/uv/):
+
+```sh
+uvx diasso-scan .
+```
+
+Or keep it around with `pipx install diasso-scan`. The package is the same Go binary.
+
+With Go 1.24 or later:
+
 ```sh
 go install github.com/diasso-dev/diasso-scan@latest
 ```
 
-You need Go 1.24 or later. If your shell can't find `diasso-scan` afterwards, add `$(go env GOPATH)/bin` to your PATH. There are also binaries for Linux, macOS and Windows on the [releases page](https://github.com/diasso-dev/diasso-scan/releases) ([checksums](docs/install.md)).
+If your shell can't find `diasso-scan` afterwards, add `$(go env GOPATH)/bin` to your PATH. There are also binaries for Linux, macOS and Windows on the [releases page](https://github.com/diasso-dev/diasso-scan/releases) ([checksums](docs/install.md)).
 
 With Homebrew on macOS or Linux:
 
@@ -100,7 +109,7 @@ diasso-scan . --diff previous.json --fail-on-added   # exit 3 if a vendor was ad
 
 All flags are in [docs/usage.md](docs/usage.md).
 
-## GitHub Action
+## GitHub Action: fail a pull request that adds an AI vendor
 
 ```yaml
 - uses: actions/checkout@v7
@@ -131,7 +140,7 @@ To send the results to Drata from CI, see [docs/drata.md](docs/drata.md). More i
 Claude Code:
 
 ```sh
-claude mcp add diasso-scan -- diasso-scan mcp
+claude mcp add diasso-scan -- uvx diasso-scan mcp
 ```
 
 Cursor, in `.cursor/mcp.json`:
@@ -139,12 +148,14 @@ Cursor, in `.cursor/mcp.json`:
 ```json
 {
   "mcpServers": {
-    "diasso-scan": { "command": "diasso-scan", "args": ["mcp", "${workspaceFolder}"] }
+    "diasso-scan": { "command": "uvx", "args": ["diasso-scan", "mcp", "${workspaceFolder}"] }
   }
 }
 ```
 
 In Claude itself, [add Diasso from the Claude directory](https://claude.ai/directory/connectors/diasso). That one runs on our server and reads public GitHub repos only.
+
+If the binary is on your PATH, use `diasso-scan mcp` without `uvx`.
 
 There's also a Claude Code plugin (`/plugin marketplace add diasso-dev/diasso-scan`) and a bundle for Claude Desktop. VS Code, Codex and an `AGENTS.md` snippet are in [docs/agents.md](docs/agents.md).
 
