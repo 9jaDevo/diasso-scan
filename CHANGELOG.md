@@ -4,6 +4,13 @@ All notable changes to Diasso Scan, called ai-inventory before v0.4.0. Versions 
 
 ## Unreleased
 
+## v0.5.25 (2026-12-28)
+
+- Sentry's new SDKs record prompts and answers by default once tracing is on. That's Python 3 and JavaScript 11. If your repo has one of them next to OpenAI, Anthropic or LangChain, Sentry is on the list now. You don't need to have set up its AI integration. I ran it on 119 public repos that use Sentry and AI, and it added Sentry to 13.
+- When we can't tell from the code, Sentry shows up as a mention to check by hand. Say the trace rate comes from a setting, or an option takes integrations out.
+- `LANGSMITH_TRACING=false` means off. LangSmith was still listed as called.
+- An env template that sets `OPENAI_BASE_URL` to `https://oai.helicone.ai/v1` lists Helicone too, next to OpenAI.
+
 ## v0.5.24 (2026-12-28)
 
 - If your LiteLLM config has `success_callback: ["langfuse"]`, LiteLLM sends a copy of each request to Langfuse. We missed that. Now Langfuse is on the list, and so are LangSmith, Datadog and the other tools it can log to. `litellm.success_callback = [...]` in Python is read too.

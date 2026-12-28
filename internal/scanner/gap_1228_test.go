@@ -428,3 +428,91 @@ func TestLiteLLMCallbacks(t *testing.T) {
 		{"params on one line", one("litellm.yaml", "model_list:\n  - {model_name: a, litellm_params: {model: vertex_ai/gemini-2.5-pro, vertex_project: p}}\n  - model_name: b\n    litellm_params: {model: \"anthropic/claude-haiku-4-5\"}\n  - litellm_params: {model: openai/gpt-4o, api_base: \"http://x\"}\n"), "anthropic,google-vertex"},
 	})
 }
+
+// Gaps from our own prompt-copy test (2026-12-28): tracing switched off,
+// a proxy named only by the base URL, and Sentry's new defaults.
+// What an init can't prove stays "mentioned". Shapes from 59 public repos on
+// the new SDKs (2026-12-28).
+func TestSentryDefaultTiers(t *testing.T) {
+	for _, c := range []struct{ name, args, want string }{
+		{"rate with a fallback above 0", "traces_sample_rate=float(os.getenv(\"RATE\", \"0.2\")),", TierCalled},
+		{"rate with a fallback of 0", "traces_sample_rate=float(os.getenv(\"RATE\", \"0.0\")),", ""},
+		{"rate from a setting", "traces_sample_rate=settings.SENTRY_TRACES_SAMPLE_RATE,", TierMentioned},
+		{"rate variable with a number in its name", "traces_sample_rate=cfg.rate2,", TierMentioned},
+		{"sampler", "traces_sampler=pick,", TierMentioned},
+		{"options from elsewhere", "traces_sample_rate=1.0,\n    **privacy,", TierMentioned},
+		{"transactions pass a filter", "traces_sample_rate=1.0,\n    before_send_transaction=scrub,", TierMentioned},
+		{"error filter only", "traces_sample_rate=1.0,\n    before_send=scrub,", TierCalled},
+		{"integrations switched off", "traces_sample_rate=1.0,\n    disabled_integrations=[OpenAIIntegration],", TierMentioned},
+		{"an option SDK 3 refuses", "traces_sample_rate=1.0,\n    send_default_pii=False,", ""},
+	} {
+		inv, _ := scanTree(t, map[string]string{"requirements.txt": "openai\nsentry-sdk==3.1.0\n",
+			"app/llm.py":  "from openai import OpenAI\nr = OpenAI().chat.completions.create(model=\"gpt-4o\", messages=m)\n",
+			"app/main.py": "import os, sentry_sdk\nsentry_sdk.init(\n    dsn=DSN,\n    " + c.args + "\n)\n"})
+		if got := tierOf(inv, "sentry-ai"); got != c.want {
+			t.Errorf("%s: tier %q, want %q", c.name, got, c.want)
+		}
+	}
+	for _, opt := range []string{"...privacyOptions", "registerEsmLoaderHooks: { exclude: [/openai/] }", "integrations: (all) => all.filter(keep)", "integrations: function (all) { return all; }"} {
+		inv, _ := scanTree(t, map[string]string{"package.json": "{\"dependencies\": {\"openai\": \"^6.0.0\", \"@sentry/nextjs\": \"^11.2.0\"}}\n",
+			"src/llm.ts":              "import OpenAI from \"openai\";\nconst c = new OpenAI();\nawait c.chat.completions.create({ model: \"gpt-4o\", messages });\n",
+			"sentry.server.config.ts": "import * as Sentry from \"@sentry/nextjs\";\nSentry.init({\n  dsn,\n  " + opt + ",\n  tracesSampleRate: 1,\n});\n"})
+		if got := tierOf(inv, "sentry-ai"); got != TierMentioned {
+			t.Errorf("js %s: tier %q", opt, got)
+		}
+	}
+}
+
+func TestQuietPromptCopies(t *testing.T) {
+	const pyCall = "from openai import OpenAI\nclient = OpenAI()\nr = client.chat.completions.create(model=\"gpt-4o\", messages=m)\n"
+	const jsCall = "import OpenAI from \"openai\";\nconst client = new OpenAI();\nconst r = await client.chat.completions.create({ model: \"gpt-4o\", messages });\n"
+	with := func(call string, kv ...string) map[string]string {
+		m := map[string]string{"app/llm.py": call}
+		if call == jsCall {
+			m = map[string]string{"src/llm.ts": call}
+		}
+		for i := 0; i < len(kv); i += 2 {
+			m[kv[i]] = kv[i+1]
+		}
+		return m
+	}
+	py := func(req, init string) map[string]string {
+		return with(pyCall, "requirements.txt", "openai==2.1.0\n"+req+"\n", "app/main.py", "import sentry_sdk\n"+init+"\n")
+	}
+	js := func(ver, init string) map[string]string {
+		return with(jsCall, "package.json", "{\n  \"dependencies\": {\n    \"openai\": \"^6.0.0\",\n    \"@sentry/node\": \""+ver+"\"\n  }\n}\n", "src/instrument.ts", "import * as Sentry from \"@sentry/node\";\n"+init+"\n")
+	}
+	const pyInit = "sentry_sdk.init(\n    dsn=DSN,\n    traces_sample_rate=0.2,\n)"
+	const jsInit = "Sentry.init({\n  dsn,\n  tracesSampleRate: 0.2,\n});"
+	checkCalled(t, []calledCase{
+		{"langsmith on", with(pyCall, "docker-compose.yml", "services:\n  app:\n    environment:\n      LANGSMITH_TRACING: \"true\"\n"), "langsmith,openai"},
+		{"langsmith off", with(pyCall, "docker-compose.yml", "services:\n  app:\n    environment:\n      LANGSMITH_TRACING: \"false\"\n      LANGSMITH_API_KEY: ${LANGSMITH_API_KEY}\n"), "openai"},
+		{"langsmith off, list", with(pyCall, "docker-compose.yml", "services:\n  app:\n    environment:\n      - LANGCHAIN_TRACING_V2=false\n"), "openai"},
+		{"langsmith off in kubernetes", with(pyCall, "k8s.yaml", "env:\n  - name: LANGSMITH_TRACING\n    value: \"false\"\n"), "openai"},
+		{"langsmith off for one service only", with(pyCall, "docker-compose.yml", "services:\n  a:\n    environment:\n      LANGSMITH_TRACING: \"false\"\n  b:\n    environment:\n      LANGSMITH_TRACING: \"true\"\n"), "langsmith,openai"},
+		{"langsmith off as a default", with(pyCall, "docker-compose.yml", "services:\n  app:\n    environment:\n      LANGSMITH_TRACING: ${LANGSMITH_TRACING:-false}\n      LANGSMITH_API_KEY: ${LANGSMITH_API_KEY}\n"), "langsmith,openai"},
+		{"langsmith off in code", with(pyCall, "app/run.py", "import os\nos.environ[\"LANGSMITH_TRACING\"] = \"false\"\n"), "openai"},
+
+		{"helicone base URL in compose", with(pyCall, "docker-compose.yml", "services:\n  app:\n    environment:\n      OPENAI_BASE_URL: https://oai.helicone.ai/v1\n"), "helicone,openai"},
+		{"helicone base URL in a Dockerfile", with(pyCall, "Dockerfile", "FROM python\nENV OPENAI_BASE_URL=https://oai.helicone.ai/v1\n"), "helicone,openai"},
+		{"helicone base URL in an env template", with(pyCall, ".env.example", "OPENAI_BASE_URL=https://oai.helicone.ai/v1\n"), "helicone,openai"},
+
+		{"sentry python 3", py("sentry-sdk==3.1.0", pyInit), "openai,sentry-ai"},
+		{"sentry python 3, extras", py("sentry-sdk[fastapi]>=3.0", pyInit), "openai,sentry-ai"},
+		{"sentry python 2", py("sentry-sdk==2.78.0", pyInit), "openai"},
+		{"sentry python, no version", py("sentry-sdk", pyInit), "openai"},
+		{"sentry python below 3", py("sentry-sdk<3", pyInit), "openai"},
+		{"sentry python 3, no tracing", py("sentry-sdk==3.1.0", "sentry_sdk.init(dsn=DSN)"), "openai"},
+		{"sentry python 3, tracing 0", py("sentry-sdk==3.1.0", "sentry_sdk.init(dsn=DSN, traces_sample_rate=0.0)"), "openai"},
+		{"sentry python 3, turned off", py("sentry-sdk==3.1.0", "sentry_sdk.init(dsn=DSN, traces_sample_rate=1.0, data_collection={\"gen_ai\": {\"inputs\": False, \"outputs\": False}})"), "openai"},
+		{"sentry python 3, no AI SDK", map[string]string{"requirements.txt": "sentry-sdk==3.1.0\n", "app/main.py": "import sentry_sdk\n" + pyInit + "\n"}, ""},
+		{"sentry node 11", js("^11.2.0", jsInit), "openai,sentry-ai"},
+		{"sentry node 10", js("^10.78.2", jsInit), "openai"},
+		{"sentry node 11, no tracing", js("^11.2.0", "Sentry.init({ dsn });"), "openai"},
+		{"sentry node 11, turned off", js("^11.2.0", "Sentry.init({ dsn, tracesSampleRate: 1, dataCollection: { genAI: { inputs: false, outputs: false } } });"), "openai"},
+		{"sentry node 11, browser config only", with(jsCall, "package.json", "{\"dependencies\": {\"openai\": \"^6.0.0\", \"@sentry/nextjs\": \"^11.2.0\"}}\n", "sentry.client.config.ts", "import * as Sentry from \"@sentry/nextjs\";\n"+jsInit+"\n"), "openai"},
+		{"sentry python 3, google's old library", map[string]string{"requirements.txt": "sentry-sdk==3.1.0\n", "app/main.py": "import sentry_sdk\n" + pyInit + "\n", "app/g.py": "import google.generativeai as genai\nm = genai.GenerativeModel(\"gemini-1.5-pro\")\nr = m.generate_content(q)\n"}, "google-gemini"},
+		{"sentry in pyproject", with(pyCall, "pyproject.toml", "[project]\ndependencies = [\n  \"openai>=2\",\n  \"sentry-sdk>=3.0\",\n]\n", "app/main.py", "import sentry_sdk\n"+pyInit+"\n"), "openai,sentry-ai"},
+		{"sentry node 11 beside a python AI app", with(pyCall, "requirements.txt", "openai\n", "web/package.json", "{\"dependencies\": {\"@sentry/node\": \"^11.2.0\"}}\n", "web/i.ts", "import * as Sentry from \"@sentry/node\";\n"+jsInit+"\n"), "openai"},
+	})
+}

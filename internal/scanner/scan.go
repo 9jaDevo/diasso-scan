@@ -667,8 +667,9 @@ func ScanContext(ctx context.Context, root string, ignore []string, files *atomi
 		// MCP server); one in a folder is tooling. A product script in a folder of
 		// a script-only repo reads as tooling; the upgrade is a repo-level check.
 		dev := devPath(rel) || kind == "py" && strings.Contains(rel, "/") && standaloneScriptRe.Match(data[:min(len(data), 2048)])
+		lsOff := langsmithOff(lines)
 		for i := range fs {
-			fs[i].Dev, fs[i].tmpl = dev, fs[i].tmpl || sl.tmpl
+			fs[i].Dev, fs[i].tmpl = dev, fs[i].tmpl || sl.tmpl || lsOff && fs[i].Kind == "env" && fs[i].Provider == "langsmith"
 			// Importing traces from a tracing vendor reads the customer's own
 			// account there (Latitude's Langfuse / LangSmith / Braintrust import
 			// regions, field test 1219 #12), like an ETL source connector (X6).
@@ -825,7 +826,7 @@ func ScanContext(ctx context.Context, root string, ignore []string, files *atomi
 		}
 	}
 	all = kept
-	inv.Findings = resolve(scrub(springAuto(own.drop(dropLocalPkgs(all, pkgs, setup))), secrets))
+	inv.Findings = resolve(scrub(springAuto(sentryAuto(own.drop(dropLocalPkgs(all, pkgs, setup)))), secrets))
 	inv.Providers = summarize(inv.Findings)
 	for i, p := range inv.Providers {
 		if own.vendor(p.ID) {
@@ -1451,6 +1452,9 @@ func scanFile(ctx context.Context, rel, kind string, raw []string) (out []Findin
 		if c := keyColumn(rel, kind, line); c != "" {
 			add(&out, f("db-key-column", "", c))
 		}
+		if fact, lang := sentryDefault(kind, line, lines, i); fact != "" {
+			add(&out, f(fact, "", lang)) // read by sentryAuto; never output
+		}
 		if kind == "sql" {
 			if m := pgExtRe.FindString(line); m != "" {
 				add(&out, f("vendor-call", "pgvector", shorten(m)))
@@ -1487,6 +1491,9 @@ func scanFile(ctx context.Context, rel, kind string, raw []string) (out []Findin
 		}
 		if kind == "env" { // names only: env values are never read into findings
 			name, _, _ := strings.Cut(line, "=")
+			if m := heliconeRe.FindString(line); m != "" && sdkBaseRe.MatchString(line) {
+				add(&out, f("endpoint", "helicone", m)) // a fixed host, no part of the value
+			}
 			for _, m := range envRe.FindAllString(name, -1) {
 				add(&out, f("env", envIndex[m], m))
 			}

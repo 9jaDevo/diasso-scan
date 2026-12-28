@@ -34,9 +34,10 @@ type provider struct {
 // 23 = v0.5.17, 24 = v0.5.18, 25 = v0.5.19, 26 = v0.5.20, 27 = v0.5.21,
 // 28 = v0.5.22,
 // 29 = v0.5.23,
-// 30 = v0.5.24
+// 30 = v0.5.24,
+// 31 = v0.5.25
 // (inventories before v0.2.0 carry no version).
-const RulesVersion = 30
+const RulesVersion = 31
 
 // ponytail: a static table, not a plugin system. Adding a vendor = one entry
 // here (+ a model family below if it has proprietary model ids).
@@ -444,7 +445,7 @@ var providers = []provider{
 	{ID: "sentry-ai", Name: "Sentry (AI agent monitoring)", Kind: "observability",
 		Calls: []string{`\b(?:Sentry\.)?(?:vercelAI|openAI|anthropicAI|googleGenAI|langChain|langGraph)Integration\(`,
 			`\b(?:OpenAI|Anthropic|Langchain|LangGraph|LiteLLM|OpenAIAgents|GoogleGenAI|HuggingFaceHub|PydanticAI)Integration\(`, `\bop\s*[:=]\s*["']gen_ai\.`},
-		Note: "AI spans: prompts and outputs are recorded when sendDefaultPii / send_default_pii is on, or with recordInputs / include_prompts."},
+		Note: "AI spans: prompts and outputs are recorded by default from the Python SDK 3 and the JavaScript SDK 11 when tracing is on. Older versions need sendDefaultPii / send_default_pii, recordInputs or include_prompts."},
 	{ID: "arize-phoenix", Name: "Arize / Phoenix", Kind: "observability", Go: []string{"github.com/Arize-ai/arize-otel-go"}, Py: []string{"phoenix", "arize"}, Pip: []string{"arize-phoenix", "arize-phoenix-otel"},
 		NPM: []string{"@arizeai/phoenix-otel", "@arizeai/openinference-vercel"}, Env: []string{"PHOENIX_API_KEY", "ARIZE_API_KEY", "ARIZE_SPACE_ID"},
 		Hosts: []string{`app\.phoenix\.arize\.com`, `otlp\.arize\.com`}, Note: "Tracing: receives prompts and outputs. Phoenix can be self-hosted: a subprocessor only on Arize's cloud."},
