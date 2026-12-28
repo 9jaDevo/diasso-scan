@@ -4,6 +4,8 @@ All notable changes to Diasso Scan, called ai-inventory before v0.4.0. Versions 
 
 ## Unreleased
 
+- The Docker image is public: `registry.gitlab.com/diasso-dev1/diasso-scan`, for amd64 and arm64.
+
 ## v0.5.22 (2026-12-28)
 
 Mostly wrong rows this time. If you use Bedrock from Python, or PHP, run it again.

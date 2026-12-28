@@ -58,17 +58,15 @@ Run it as `./diasso-scan PATH`, or move it onto your `PATH`. Run from this folde
 
 On macOS the release binary is not notarized, so Gatekeeper blocks a copy downloaded with a browser. Clear the flag with `xattr -d com.apple.quarantine diasso-scan`, download with `curl` (which sets no flag), or use `go install`.
 
-<!-- Docker: uncomment once ghcr.io/diasso-dev/diasso-scan is public (the org blocks public packages today).
 ## Docker
 
-The image `ghcr.io/diasso-dev/diasso-scan` is just the release binary on a distroless base, built for linux/amd64 and linux/arm64. It runs as user 65532. Mount your repo at `/src` and scan it:
+The image `registry.gitlab.com/diasso-dev1/diasso-scan` is the release binary on a distroless base, built for linux/amd64 and linux/arm64. It runs as user 65532. Mount your repo at `/src` and scan it:
 
 ```
-docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" ghcr.io/diasso-dev/diasso-scan .
+docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" registry.gitlab.com/diasso-dev1/diasso-scan .
 ```
 
-The reports end up in `./diasso-scan` in your repo. Pass `-u` so the scan runs as you. Then it can write there, and the files are yours. Each release gets its own tag, like `:v0.5.22`. Use `latest` for the newest one.
--->
+The reports end up in `./diasso-scan` in your repo. Pass `-u` so the scan runs as you. Then it can write there, and the files are yours. Each release gets its own tag, like `:v0.5.22`. Use `latest` for the newest one. It's built in [our GitLab project](https://gitlab.com/diasso-dev1/diasso-scan) from the same release files, after a checksum check.
 
 ## GitHub Action
 

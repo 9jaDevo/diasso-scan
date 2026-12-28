@@ -76,13 +76,11 @@ scoop bucket add diasso https://github.com/diasso-dev/scoop-bucket
 scoop install diasso-scan
 ```
 
-<!-- Docker: uncomment once ghcr.io/diasso-dev/diasso-scan is public (the org blocks public packages today).
 Or run the Docker image, linux/amd64 and linux/arm64 ([details](docs/install.md#docker)):
 
 ```sh
-docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" ghcr.io/diasso-dev/diasso-scan .
+docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" registry.gitlab.com/diasso-dev1/diasso-scan .
 ```
--->
 
 ## Usage
 

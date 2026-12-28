@@ -1,6 +1,6 @@
-# ghcr.io/diasso-dev/diasso-scan, built by the release workflow from the release
+# registry.gitlab.com/diasso-dev1/diasso-scan, built by our GitLab project from the release
 # binaries (bin/linux_amd64/diasso-scan, bin/linux_arm64/diasso-scan), not from source.
-#   docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" ghcr.io/diasso-dev/diasso-scan .
+#   docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" registry.gitlab.com/diasso-dev1/diasso-scan .
 # Reports go to /src/diasso-scan, which is ./diasso-scan on the host.
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 ARG TARGETARCH
