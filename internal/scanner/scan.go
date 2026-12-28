@@ -70,6 +70,8 @@ type Finding struct {
 	byok      bool     // vendor-call: the API key is passed in at run time, not the server's own (env / SDK default)
 	envRead   bool     // env: code reads the variable (process.env.X, os.environ[...]), the server's own key
 	assign    string   // endpoint not yet sent: the name it is assigned to (sent if that name reaches a request)
+	xname     string   // host: the constant or function ("dgUrl(") that holds this vendor's address, not requested in its own file (sentElsewhere)
+	xregion   string   // host: the region it gets back when another file requests it
 	aiSig     bool     // unlisted endpoint: an AI payload or path at its call site
 	defEP     string   // vendor-call: the SDK ("openai", "anthropic") of a client whose code names no address: the model id or the deployment's base URL says where it goes (resolve)
 	agentRun  bool     // vendor-call: an OpenAI Agents SDK run (dropped when the repo gives its agents another model provider)
@@ -768,6 +770,19 @@ func ScanContext(ctx context.Context, root string, ignore []string, files *atomi
 	if err != nil {
 		return nil, err
 	}
+	var src []srcFile
+	var held []*Finding
+	for _, sl := range slots {
+		if sl.code && !sl.nbook {
+			src = append(src, srcFile{sl.p, sl.rel, sl.kind})
+		}
+		for i := range sl.fs {
+			if f := &sl.fs[i]; f.xname != "" && !f.Dev && !f.tmpl {
+				held = append(held, f)
+			}
+		}
+	}
+	sentElsewhere(ctx, held, src)
 	n, code, binary, unreadable, sized := 0, 0, 0, 0, 0
 	pkgs, setup := map[string]bool{}, "" // dropLocalPkgs
 	for _, sl := range slots {
@@ -1806,11 +1821,16 @@ func scanFile(ctx context.Context, rel, kind string, raw []string) (out []Findin
 				if !sent && name == "" || modelCatalogFileRe.MatchString(m[3]) || !strings.HasPrefix(id, "endpoint:") && id != "google-gemini" && id != "replicate" && modelListPathRe.MatchString(m[3]) && assignEndRe.MatchString(valuePrefix(tline, mi[0])) && !keyNear(lines, i) {
 					e.Kind = "host"
 				}
+				if e.Kind == "host" && cs && code && !webHost(h) && !strings.HasPrefix(id, "endpoint:") && !modelListPathRe.MatchString(m[3]) && !modelCatalogFileRe.MatchString(m[3]) {
+					if fn := returnedBy(lines, i, valuePrefix(tline, mi[0])); fn != "" {
+						e.xname, e.xregion = fn+"(", region
+					}
+				}
 				if site {
-					e.Kind, e.site = "host", true
+					e.Kind, e.site, e.xname = "host", true, ""
 				}
 				if !sure {
-					e.Kind, e.assign = "host", ""
+					e.Kind, e.assign, e.xname = "host", "", ""
 				}
 				// A stub request with a placeholder key ('Token YOUR_API_KEY', big-AGI #45) sends nothing real.
 				// mi indexes tline, where x0tmpl can make the line longer than lines[i]
@@ -2149,7 +2169,17 @@ func scanFile(ctx context.Context, rel, kind string, raw []string) (out []Findin
 			add(&out, r)
 		}
 		if zdrRe.MatchString(zdrRe.in(line, low)) {
-			add(&out, f("flag", "", "zdr-requested"))
+			if id := zdrOwner(lines, i); id != "" {
+				add(&out, f("flag", id, "zdr-requested"))
+			}
+		}
+		if x := mipOptOut(line); x != "" {
+			add(&out, f("flag", "deepgram", x))
+		}
+		if prov, flags := traceText(kind, line, lines, i); prov != "" {
+			for _, x := range flags {
+				add(&out, f("flag", prov, x))
+			}
 		}
 
 		// Generic SDK call shapes never run on import lines: an import of
@@ -2378,6 +2408,9 @@ func scanFile(ctx context.Context, rel, kind string, raw []string) (out []Findin
 				}
 			}
 			c.Flags = callFlags(w, g.flag)
+			if g.aiSDK && strings.HasPrefix(g.purpose, "chat") {
+				add(&out, f(aiSDKTelemetry(w), "", "")) // read by sentryAuto; never output
+			}
 			if strings.Contains(c.Match, "responses.") && !storeSetRe.MatchString(w) {
 				c.Flags = append(c.Flags, "responses-store-default")
 			}
@@ -2667,6 +2700,9 @@ func settleSent(out []Finding, lines []string) []Finding {
 				if unlisted || webHost(f.Match) {
 					continue
 				}
+				if topLevel(lines, f.Line-1, f.assign) {
+					f.xname, f.xregion = f.assign, f.Region
+				}
 				f.Kind, f.Region = "host", ""
 			} else if unlisted && (!f.aiSig && !aiCallSite(lines, j) || shareHostRe.MatchString(f.Match)) {
 				f.Kind, f.Provider, f.Region = "outbound-host", "", "" // sent, but not with an AI payload (bench bug 1)
@@ -2710,6 +2746,9 @@ var ternaryViaRe = regexp.MustCompile(`^\s*(?:(?:export\s+)?(?:const|let|var)\s+
 
 var paramDefaultRe = regexp.MustCompile(`^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\s*\*?\s*[\w$]*|def\s+\w+)\s*\((?:[^()]*?,\s*)?([A-Za-z_$][\w$]*)\s*(?::\s*[\w\[\]|. <>]+?)?\s*=\s*$`)
 
+// ownerRe: the class or object a constant of the same file is read through.
+var ownerRe = regexp.MustCompile(`\b(?:self|this|cls|[A-Z]\w*)\.#?$`)
+
 func nameSentIn(name string, def int, lines []string, loose bool, from, to int, hop bool) int {
 	re := regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`)
 	for j := from; j < to; j++ {
@@ -2722,21 +2761,24 @@ func nameSentIn(name string, def int, lines []string, loose bool, from, to int, 
 			if m := schemeRe.FindStringIndex(l[:at]); m != nil { // `https://${host}/v1`: the URL starts at the scheme
 				at = m[0]
 			}
+			if m := ownerRe.FindStringIndex(l[:at]); m != nil { // f"{self.BASE}/listen": the value starts at self
+				at = m[0]
+			}
 			if sentAt(lines, j, l, at, loose) {
 				return j
 			}
-			if m := paramDefaultRe.FindStringSubmatch(l[:loc[0]]); hop && m != nil && nameSentIn(m[1], j, lines, loose, j, min(len(lines), j+80), false) >= 0 {
+			if m := paramDefaultRe.FindStringSubmatch(l[:at]); hop && m != nil && nameSentIn(m[1], j, lines, loose, j, min(len(lines), j+80), false) >= 0 {
 				return j
 			}
 			// `const groqHost = llmsFixupHost(access.oaiHost || DEFAULT_GROQ_HOST, p)`:
 			// one hop through a local built from the name (big-AGI, run 10 AA1).
 			// const def = coding ? CODING_HOST : NAME: the same, one more hop allowed
 			// (const base = host || def; big-AGI's Moonshot hosts).
-			if m := ternaryViaRe.FindStringSubmatch(l[:loc[0]]); hop && m != nil && m[1] != name && strings.Count(m[0], "(") == strings.Count(m[0], ")") &&
+			if m := ternaryViaRe.FindStringSubmatch(l[:at]); hop && m != nil && m[1] != name && strings.Count(m[0], "(") == strings.Count(m[0], ")") &&
 				nameSentIn(m[1], j, lines, loose, j, min(len(lines), j+80), true) >= 0 {
 				return j
 			}
-			if m := assignViaRe.FindStringSubmatch(l[:loc[0]]); hop && m != nil && m[1] != name && (m[2] == "" || hostFnRe.MatchString(m[2]) || fmtFnRe.MatchString(m[2])) &&
+			if m := assignViaRe.FindStringSubmatch(l[:at]); hop && m != nil && m[1] != name && (m[2] == "" || hostFnRe.MatchString(m[2]) || fmtFnRe.MatchString(m[2])) &&
 				nameSentIn(m[1], j, lines, loose, j, min(len(lines), j+80), false) >= 0 {
 				return j
 			}
@@ -4844,9 +4886,6 @@ func callFlags(w, base string) []string {
 			break
 		}
 	}
-	if zdrRe.MatchString(w) {
-		fl = append(fl, "zdr-requested")
-	}
 	if m := filePurpose.FindStringSubmatch(w); m != nil {
 		fl = append(fl, "file-upload:"+m[1])
 	}
@@ -5207,7 +5246,7 @@ func resolve(all []Finding) []Finding {
 	for _, f := range all {
 		// A host string is not a client: it never places a call or a model.
 		// Nor does a model_provider= keyword: it names one call's vendor, not a client in the file.
-		if f.Provider == "" || f.Kind == "model" || f.Kind == "host" || kindOf(f.Provider) == "framework" || f.aiOnly || f.local || f.lcKw {
+		if f.Provider == "" || f.Kind == "flag" || f.Kind == "model" || f.Kind == "host" || kindOf(f.Provider) == "framework" || f.aiOnly || f.local || f.lcKw {
 			continue
 		}
 		if !contains(fileSet[f.File], f.Provider) {
@@ -5421,7 +5460,11 @@ func resolve(all []Finding) []Finding {
 				f.Provider = ""
 			}
 		case "flag", "prompt-field":
-			f.Provider = firstLLM(f.File)
+			if f.Provider == "" {
+				f.Provider = firstLLM(f.File)
+			} else if f.tmpl || f.Dev || !repoAny[f.Provider] { // a vendor's own setting says how, never that the vendor is used; a test's says nothing
+				continue
+			}
 		}
 		// An AI SDK / LiteLLM call whose vendor is unknown is still an AI call
 		// site: keep it so its tool and data flags feed the questionnaire.
@@ -5608,6 +5651,9 @@ func summarize(fs []Finding) []Provider {
 			}
 		}
 		p.Subprocessor = p.Tier == TierCalled && p.Kind != "framework" && p.Kind != "self-hosted" && !IsLocal(id)
+		if id == "deepgram" && p.Subprocessor && !contains(p.Flags, "train-opt-out") && !contains(p.Flags, "train-opt-out-var") {
+			p.Flags = addU(p.Flags, "train-default")
+		}
 		if contains(p.Flags, "endpoint-override") {
 			p.Note = strings.TrimSpace(p.Note + " Endpoint may be overridden by config: a base-URL setting can send these calls elsewhere; check where it points in each environment.")
 		}
@@ -5712,6 +5758,8 @@ func evidenceWord(f Finding) string {
 		return "declared dependencies"
 	case "config-key":
 		return "config keys"
+	case "flag":
+		return "settings"
 	case "host":
 		return "host strings (not a request)"
 	}

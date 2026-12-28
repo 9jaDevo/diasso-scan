@@ -27,7 +27,7 @@ var (
 	compareRe = regexp.MustCompile(`["'\])]*\s*(?:[=!]==?|\bis\b|\bin\b)`)
 	condRe    = regexp.MustCompile(`^\s*(?:\}\s*)?(?:if|elif|else|case|when|switch|match|try|except|catch)\b`)
 	// k8sEnvRe: a Kubernetes env entry, its value on the next line.
-	k8sNameRe  = regexp.MustCompile(`^\s*-?\s*name:\s*["']?([A-Z][A-Z0-9_]+)["']?\s*$`)
+	k8sNameRe  = regexp.MustCompile(`^\s*-?\s*(?:name|key):\s*["']?([A-Z][A-Z0-9_]+)["']?\s*$`)
 	k8sValueRe = regexp.MustCompile(`^\s*value:\s*(\S.*)$`)
 
 	cloudClassRe = regexp.MustCompile(`^(?:Async)?(?:\w*(Bedrock)\w*|\w*(Azure)\w*|\w*(Vertex|GoogleCloud|GCP)\w*|(Sagemaker|SageMaker)\w*|(Oci|OCI)\w*)$`)

@@ -163,7 +163,20 @@ var flagText = map[string]string{
 	"tenant-scoped":           "tenant / namespace filter in call",
 	"no-approval":             "tool approval set to never",
 	"feedback-to-vendor":      "feedback sent to vendor",
+	"trace-inputs-hidden":     "set to leave prompts out of traces",
+	"trace-outputs-hidden":    "set to leave answers out of traces",
+	"trace-mask":              "own function edits trace text (check what it removes)",
+	"trace-hide-ignored":      "hide setting has a value the SDK ignores, so the text is still sent (use lowercase true)",
+	"train-default":           "no mip_opt_out=true in code: Deepgram keeps these requests and trains on them by default",
+	"train-opt-out":           "training opt-out sent (mip_opt_out=true; it counts per request, so check every call has it)",
+	"train-opt-out-var":       "mip_opt_out is set from a variable (Deepgram trains on the request unless it is true)",
 }
+
+// trainFlags say whether a request opts out of a vendor's training program.
+var trainFlags = []string{"train-default", "train-opt-out", "train-opt-out-var"}
+
+// traceFlags are the tracing vendors' settings for leaving the text out.
+var traceFlags = []string{"trace-inputs-hidden", "trace-outputs-hidden", "trace-mask", "trace-hide-ignored"}
 
 // retentionFlags are the flags that answer "is data stored / trained on".
 var retentionFlags = []string{"store:false", "store:true", "responses-store-default", "zdr-requested", "fine-tune-upload", "batch-upload", "provider-side-storage",
@@ -668,7 +681,7 @@ func WritePage(out io.Writer, inv *Inventory) error {
 		for _, p := range subs {
 			var rf []string
 			for _, f := range p.Flags {
-				if contains(retentionFlags, f) {
+				if contains(retentionFlags, f) || contains(traceFlags, f) || contains(trainFlags, f) {
 					rf = append(rf, ft(f))
 				}
 			}
@@ -975,7 +988,8 @@ func WriteQuestionnaire(out io.Writer, inv *Inventory) error {
 	// Training and retention
 	q("AI-21", "Is customer data (inputs or outputs) used to train or improve your or your providers' models?",
 		pick(len(ftEv) > 0, "The code uploads data for fine-tuning (see AI-03). State whether customer data is included.",
-			"Training or fine-tuning uploads: "+absent("none"))+" Whether each provider trains on API data is set by its terms and your account settings, which code cannot show.", stPart, ftEv)
+			"Training or fine-tuning uploads: "+absent("none"))+
+			pick(len(flagSummary(subs, trainFlags)) > 0, " "+strings.Join(flagSummary(subs, trainFlags), "; ")+".", "")+" Whether each provider trains on API data is set by its terms and your account settings, which code cannot show.", stPart, ftEv)
 	fb := ev(flag("feedback-to-vendor"))
 	q("AI-23", "Do you use customer feedback (thumbs up/down, edits) on AI outputs? Is it shared with providers?",
 		pick(len(fb) > 0, "Feedback is sent to an AI vendor (see evidence).", absent("no call that sends feedback to an AI vendor")), st(len(fb) > 0, stCode), fb)
@@ -987,7 +1001,8 @@ func WriteQuestionnaire(out io.Writer, inv *Inventory) error {
 	q("AI-27", "Do you log full prompts and responses? Where, for how long, and who can access them?",
 		pick(len(ev(func(f Finding) bool { return f.Kind == "prompt-logging" && !contains(f.Flags, "trace") })) > 0, "Some logger calls include prompt, message or completion variables (see evidence). ", "Logger calls that include prompt or output variables: not detected by the scan. ")+
 			pick(len(ev(func(f Finding) bool { return f.Kind == "prompt-logging" && contains(f.Flags, "trace") })) > 0, "Prompts or outputs are put on trace spans or AI telemetry (see evidence). ", "")+
-			pick(len(obs) > 0, "LLM tracing vendors that receive prompts and outputs: "+strings.Join(obs, ", ")+". ", "")+"State log retention and access.", stPart, plEv)
+			pick(len(obs) > 0, "LLM tracing vendors that receive prompts and outputs: "+strings.Join(obs, ", ")+". ", "")+
+			pick(len(flagSummary(subs, traceFlags)) > 0, "Settings for that text in code: "+strings.Join(flagSummary(subs, traceFlags), "; ")+". Check that they cover every client and are on in production. ", "")+"State log retention and access.", stPart, plEv)
 
 	// Residency, security
 	q("AI-29", "In which regions are AI requests processed? Can you guarantee data residency (e.g. EU)?",

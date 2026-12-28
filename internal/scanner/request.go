@@ -172,7 +172,12 @@ func fnHead(l string) string {
 // function whose result reaches a request or a base-URL argument in this file.
 // ponytail: one file, and the enclosing function is found by indentation.
 func returnedAndSent(lines []string, i int, pre string) bool {
-	name := ""
+	name := returnedBy(lines, i, pre)
+	return name != "" && callSent(lines, i, name)
+}
+
+// returnedBy: the function that returns the value whose code before it is pre ("" if none).
+func returnedBy(lines []string, i int, pre string) (name string) {
 	switch {
 	case arrowEndRe.MatchString(pre):
 		name = fnHead(pre)
@@ -185,7 +190,7 @@ func returnedAndSent(lines []string, i int, pre string) bool {
 			ind, name = indentOf(lines[k]), fnHead(lines[k])
 		}
 	}
-	return name != "" && callSent(lines, i, name)
+	return name
 }
 
 // callSent: a call of name on a line other than i is a request's URL, or is

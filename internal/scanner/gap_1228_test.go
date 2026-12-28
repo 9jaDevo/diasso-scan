@@ -444,6 +444,12 @@ func TestSentryDefaultTiers(t *testing.T) {
 		{"transactions pass a filter", "traces_sample_rate=1.0,\n    before_send_transaction=scrub,", TierMentioned},
 		{"error filter only", "traces_sample_rate=1.0,\n    before_send=scrub,", TierCalled},
 		{"integrations switched off", "traces_sample_rate=1.0,\n    disabled_integrations=[OpenAIIntegration],", TierMentioned},
+		{"data collection set, prompts not mentioned", "traces_sample_rate=1.0,\n    data_collection={\n        \"user_info\": False,  # gen_ai stays\n        \"http_bodies\": [],\n    },", TierCalled},
+		{"prompts switched off", "traces_sample_rate=1.0,\n    data_collection={\"user_info\": False, \"gen_ai\": {\"inputs\": False, \"outputs\": False}},", ""},
+		{"data collection from elsewhere", "traces_sample_rate=1.0,\n    data_collection=SENTRY_DATA,", ""},
+		{"data collection with a spread", "traces_sample_rate=1.0,\n    data_collection={**BASE, \"user_info\": False},", ""},
+		{"no automatic integrations", "traces_sample_rate=1.0,\n    auto_enabling_integrations=False,", ""},
+		{"no default integrations", "traces_sample_rate=1.0,\n    default_integrations=False,", ""},
 		{"an option SDK 3 refuses", "traces_sample_rate=1.0,\n    send_default_pii=False,", ""},
 	} {
 		inv, _ := scanTree(t, map[string]string{"requirements.txt": "openai\nsentry-sdk==3.1.0\n",
@@ -515,4 +521,309 @@ func TestQuietPromptCopies(t *testing.T) {
 		{"sentry in pyproject", with(pyCall, "pyproject.toml", "[project]\ndependencies = [\n  \"openai>=2\",\n  \"sentry-sdk>=3.0\",\n]\n", "app/main.py", "import sentry_sdk\n"+pyInit+"\n"), "openai,sentry-ai"},
 		{"sentry node 11 beside a python AI app", with(pyCall, "requirements.txt", "openai\n", "web/package.json", "{\"dependencies\": {\"@sentry/node\": \"^11.2.0\"}}\n", "web/i.ts", "import * as Sentry from \"@sentry/node\";\n"+jsInit+"\n"), "openai"},
 	})
+}
+
+// A tracing vendor's own setting for leaving the prompt out. Which values each
+// SDK accepts was checked by running it (lab/tracing-test, 2026-12-28).
+func TestTraceTextSettings(t *testing.T) {
+	const call = "from openai import OpenAI\nclient = OpenAI()\nr = client.chat.completions.create(model=\"gpt-4o\", messages=m)\n"
+	const compose = "services:\n  app:\n    environment:\n"
+	ls := func(kv ...string) map[string]string {
+		m := map[string]string{"app/llm.py": call, "app/t.py": "from langsmith import traceable\n\n@traceable\ndef f(q):\n    return q\n"}
+		for i := 0; i < len(kv); i += 2 {
+			m[kv[i]] = kv[i+1]
+		}
+		return m
+	}
+	py := func(src string) map[string]string { return map[string]string{"app/llm.py": call, "app/t.py": src} }
+	ts := func(src string) map[string]string { return map[string]string{"app/llm.py": call, "src/t.ts": src} }
+	for _, c := range []struct {
+		name  string
+		files map[string]string
+		id    string
+		want  string // the vendor's flags; "none" = the vendor is not listed
+	}{
+		{"langsmith both", ls("docker-compose.yml", compose+"      LANGSMITH_HIDE_INPUTS: \"true\"\n      LANGSMITH_HIDE_OUTPUTS: \"true\"\n"), "langsmith", "trace-inputs-hidden,trace-outputs-hidden"},
+		{"langsmith inputs only, list", ls("docker-compose.yml", compose+"      - LANGCHAIN_HIDE_INPUTS=true\n"), "langsmith", "trace-inputs-hidden"},
+		{"langsmith kubernetes", ls("k8s.yaml", "env:\n  - name: LANGSMITH_HIDE_INPUTS\n    value: \"true\"\n"), "langsmith", "trace-inputs-hidden"},
+		{"langsmith in code", ls("app/run.py", "import os\nos.environ[\"LANGSMITH_HIDE_OUTPUTS\"] = \"true\"\n"), "langsmith", "trace-outputs-hidden"},
+		{"langsmith True is ignored by the SDK", ls("Dockerfile", "FROM python\nENV LANGSMITH_HIDE_INPUTS=True\n"), "langsmith", "trace-hide-ignored"},
+		{"langsmith 1 is ignored by the SDK", ls("app/run.py", "import os\nos.environ[\"LANGSMITH_HIDE_INPUTS\"] = \"1\"\n"), "langsmith", "trace-hide-ignored"},
+		{"langsmith, a YAML boolean becomes true", ls("docker-compose.yml", compose+"      LANGSMITH_HIDE_INPUTS: True\n"), "langsmith", "trace-inputs-hidden"},
+		{"langsmith from a condition", ls("app/run.py", "import os\nos.environ[\"LANGSMITH_HIDE_INPUTS\"] = \"true\" if hide else \"false\"\n"), "langsmith", ""},
+		{"langsmith setdefault", ls("app/run.py", "import os\nos.environ.setdefault(\"LANGCHAIN_HIDE_INPUTS\", \"true\")\n"), "langsmith", "trace-inputs-hidden"},
+		{"langsmith read with a default", ls("app/run.py", "import os\nhide = os.environ.get(\"LANGCHAIN_HIDE_INPUTS\", \"true\")\n"), "langsmith", ""},
+		{"langsmith defaults dict", ls("app/run.py", "ENV = {\n    \"LANGSMITH_HIDE_INPUTS\": \"true\",\n}\n"), "langsmith", "trace-inputs-hidden"},
+		{"langsmith render.yaml", ls("render.yaml", "services:\n  - type: web\n    envVars:\n      - key: LANGSMITH_HIDE_INPUTS\n        value: \"true\"\n"), "langsmith", "trace-inputs-hidden"},
+		{"langsmith false", ls("docker-compose.yml", compose+"      LANGSMITH_HIDE_INPUTS: \"false\"\n"), "langsmith", ""},
+		{"langsmith from outside", ls("docker-compose.yml", compose+"      LANGSMITH_HIDE_INPUTS: ${LANGSMITH_HIDE_INPUTS:-true}\n"), "langsmith", ""},
+		{"langsmith env template", ls(".env.example", "LANGSMITH_HIDE_INPUTS=true\n"), "langsmith", ""},
+		{"langsmith in a help text", ls("app/run.py", "print(\"set LANGSMITH_HIDE_INPUTS=true to hide prompts\")\n"), "langsmith", ""},
+		{"langsmith compared", ls("app/run.py", "import os\nhidden = os.environ[\"LANGSMITH_HIDE_INPUTS\"] == \"true\"\n"), "langsmith", ""},
+		{"langsmith commented out", ls("Dockerfile", "FROM python\n# ENV LANGSMITH_HIDE_INPUTS=true\n"), "langsmith", ""},
+		{"langsmith from the environment only", map[string]string{"app/llm.py": call, "docker-compose.yml": compose + "      LANGSMITH_TRACING: \"true\"\n      LANGSMITH_HIDE_INPUTS: \"true\"\n"}, "langsmith", "trace-inputs-hidden"},
+		{"a setting alone lists nobody", map[string]string{"app/llm.py": call, "docker-compose.yml": compose + "      LANGSMITH_HIDE_INPUTS: \"true\"\n"}, "langsmith", "none"},
+
+		{"phoenix", map[string]string{"app/llm.py": call, "app/t.py": "import os\nfrom phoenix.otel import register\nos.environ[\"OPENINFERENCE_HIDE_INPUTS\"] = \"True\"\nregister(endpoint=E)\n"}, "arize-phoenix", "trace-inputs-hidden"},
+		{"phoenix 1 is ignored by the SDK", map[string]string{"app/llm.py": call, "app/t.py": "import os\nfrom phoenix.otel import register\nos.environ[\"OPENINFERENCE_HIDE_INPUTS\"] = \"1\"\nregister(endpoint=E)\n"}, "arize-phoenix", "trace-hide-ignored"},
+		{"traceloop", py("import os\nfrom traceloop.sdk import Traceloop\nos.environ[\"TRACELOOP_TRACE_CONTENT\"] = \"false\"\nTraceloop.init()\n"), "traceloop", "trace-inputs-hidden,trace-outputs-hidden"},
+		{"traceloop on", py("import os\nfrom traceloop.sdk import Traceloop\nos.environ[\"TRACELOOP_TRACE_CONTENT\"] = \"true\"\nTraceloop.init()\n"), "traceloop", ""},
+
+		{"posthog python", py("from posthog import Posthog\nfrom posthog.ai.openai import OpenAI\nph = Posthog(\"k\", privacy_mode=True)\nc = OpenAI(posthog_client=ph)\n"), "posthog-ai", "trace-inputs-hidden,trace-outputs-hidden"},
+		{"posthog js", ts("import { PostHog } from \"posthog-node\";\nimport { OpenAI } from \"@posthog/ai\";\nconst ph = new PostHog(k, {\n  privacyMode: true,\n});\nconst c = new OpenAI({ posthog: ph });\n"), "posthog-ai", "trace-inputs-hidden,trace-outputs-hidden"},
+		{"posthog off", py("from posthog import Posthog\nfrom posthog.ai.openai import OpenAI\nph = Posthog(\"k\", privacy_mode=False)\nc = OpenAI(posthog_client=ph)\n"), "posthog-ai", ""},
+
+		{"langfuse mask", py("from langfuse import Langfuse\nlf = Langfuse(\n    mask=scrub,\n)\n"), "langfuse", "trace-mask"},
+		{"langfuse no mask", py("from langfuse import Langfuse\nlf = Langfuse(mask=None)\n"), "langfuse", ""},
+		{"langfuse mask js", ts("import { LangfuseSpanProcessor } from \"@langfuse/otel\";\nconst p = new LangfuseSpanProcessor({ mask: ({ data }) => scrub(data) });\n"), "langfuse", "trace-mask"},
+		{"braintrust mask", py("import braintrust\nbraintrust.init_logger(project=\"p\")\nbraintrust.set_masking_function(scrub)\n"), "braintrust", "trace-mask"},
+		{"opik anonymizer", py("import opik\nopik.hooks.add_anonymizer(a)\n" + "@opik.track\ndef f(q):\n    return q\n"), "opik", "trace-mask"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			inv, _ := scanTree(t, c.files)
+			got := "none"
+			for _, p := range inv.Providers {
+				if p.ID == c.id {
+					fl := append([]string(nil), p.Flags...)
+					sort.Strings(fl)
+					got = strings.Join(fl, ",")
+				}
+			}
+			if got != c.want {
+				t.Errorf("flags %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+// Deepgram trains on every request that does not carry mip_opt_out=true
+// (developers.deepgram.com/trust-security/your-data, read 2026-12-28).
+func TestDeepgramTrainingOptOut(t *testing.T) {
+	const py = "from deepgram import DeepgramClient\n\ndg = DeepgramClient()\n"
+	const js = "const r = await fetch(`https://api.deepgram.com/v1/listen?model=nova-3%s`, { method: 'POST', headers: { Authorization: `Token ${process.env.DEEPGRAM_API_KEY}` }, body })\n"
+	for _, c := range []struct {
+		name, file, src string
+		want            string // "none" = Deepgram is not a subprocessor row with a training flag
+	}{
+		{"not set", "app/stt.py", py + "r = dg.listen.v1.media.transcribe_file(request=b, model=\"nova-3\")\n", "train-default"},
+		{"keyword", "app/stt.py", py + "r = dg.listen.v1.media.transcribe_file(request=b, model=\"nova-3\", mip_opt_out=True)\n", "train-opt-out"},
+		{"string in a dict", "app/stt.py", py + "r = dg.listen.v1.media.transcribe_file(request=b, request_options={\"additional_query_parameters\": {\"mip_opt_out\": \"true\"}})\n", "train-opt-out"},
+		{"set by key", "app/stt.py", py + "params[\"mip_opt_out\"] = \"true\"\nr = dg.listen.v1.media.transcribe_file(request=b, **params)\n", "train-opt-out"},
+		{"false is the default", "app/stt.py", py + "r = dg.listen.v1.media.transcribe_file(request=b, mip_opt_out=False)\n", "train-default"},
+		{"from a setting", "app/stt.py", py + "r = dg.listen.v1.media.transcribe_file(request=b, mip_opt_out=settings.optout)\n", "train-opt-out-var"},
+		{"in a comment", "app/stt.py", py + "# mip_opt_out=True\nr = dg.listen.v1.media.transcribe_file(request=b)\n", "train-default"},
+		{"address", "src/stt.ts", strings.Replace(js, "%s", "&mip_opt_out=true", 1), "train-opt-out"},
+		{"address without it", "src/stt.ts", strings.Replace(js, "%s", "", 1), "train-default"},
+		{"address from a variable", "src/stt.ts", strings.Replace(js, "%s", "&mip_opt_out=${out}", 1), "train-opt-out-var"},
+		{"query builder", "src/stt.ts", "q.set('mip_opt_out', 'true');\n" + strings.Replace(js, "%s", "&${q}", 1), "train-opt-out"},
+		{"ai sdk", "src/stt.ts", "import { deepgram } from '@ai-sdk/deepgram';\nimport { experimental_transcribe as transcribe } from 'ai';\nconst r = await transcribe({ model: deepgram.transcription('nova-3'), audio, providerOptions: { deepgram: { mipOptOut: true } } });\n", "train-opt-out"},
+		{"only a type", "src/stt.ts", "interface O {\n  mip_opt_out?: boolean;\n}\n" + strings.Replace(js, "%s", "", 1), "train-default"},
+		{"no deepgram", "app/x.py", "from openai import OpenAI\nc = OpenAI()\nr = c.responses.create(model=\"gpt-4o\", input=q, mip_opt_out=True)\n", "none"},
+		{"only a mention", "app/x.py", "import os\nfrom openai import OpenAI\nc = OpenAI()\nk = os.environ[\"DEEPGRAM_API_KEY\"]\nr = c.responses.create(model=\"gpt-4o\", input=q)\n", "none"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			inv, _ := scanTree(t, map[string]string{c.file: c.src})
+			got := "none"
+			for _, p := range inv.Providers {
+				for _, f := range p.Flags {
+					if strings.HasPrefix(f, "train-") {
+						got = f
+					}
+				}
+			}
+			if got != c.want {
+				t.Errorf("got %q, want %q", got, c.want)
+			}
+		})
+	}
+	inv, _ := scanTree(t, map[string]string{"app/stt.py": py, "tests/test_stt.py": "def test_x():\n    call(mip_opt_out=True)\n"})
+	for _, p := range inv.Providers {
+		if p.ID == "deepgram" && strings.Join(p.Flags, ",") != "train-default" {
+			t.Errorf("a test's setting counts: %v", p.Flags)
+		}
+	}
+	var b strings.Builder
+	if err := WriteQuestionnaire(&b, inv); err != nil || !strings.Contains(b.String(), "mip_opt_out") {
+		t.Errorf("AI-21 does not name the setting: %v", err)
+	}
+}
+
+// An address kept in a class constant and read through self, this, cls or the
+// class name is sent like a module constant (AndyShaman/Soroka's Deepgram
+// client, 12-28).
+func TestClassConstantAddress(t *testing.T) {
+	const cls = "import httpx\nimport requests\n\nclass C:\n    BASE = \"https://api.deepgram.com/v1\"\n\n    def t(self, b):\n"
+	const ts = "class C {\n  private readonly base = \"https://api.deepgram.com/v1\";\n  static BASE = \"https://api.deepgram.com/v1\";\n  async t(b: Buffer) {\n"
+	for name, c := range map[string]struct {
+		file, src, tier string
+	}{
+		"self f-string":      {"app/c.py", cls + "        return requests.post(f\"{self.BASE}/listen\", data=b)\n", TierCalled},
+		"self on its line":   {"app/c.py", cls + "        with httpx.Client() as client:\n            return client.post(\n                f\"{self.BASE}/listen\",\n                content=b,\n            )\n", TierCalled},
+		"self plus":          {"app/c.py", cls + "        return requests.post(self.BASE + \"/listen\", data=b)\n", TierCalled},
+		"class name":         {"app/c.py", cls + "        return requests.post(f\"{C.BASE}/listen\", data=b)\n", TierCalled},
+		"cls":                {"app/c.py", cls + "        return requests.post(f\"{cls.BASE}/listen\", data=b)\n", TierCalled},
+		"through a local":    {"app/c.py", cls + "        url = self.BASE\n        return requests.post(url, data=b)\n", TierCalled},
+		"this":               {"src/c.ts", ts + "    return fetch(`${this.base}/listen`, { method: \"POST\", body: b });\n  }\n}\n", TierCalled},
+		"static":             {"src/c.ts", ts + "    return fetch(C.BASE + \"/listen\", { method: \"POST\", body: b });\n  }\n}\n", TierCalled},
+		"another object's":   {"app/c.py", cls + "        return requests.post(f\"{other.BASE}/listen\", data=b)\n", TierMentioned},
+		"only printed":       {"app/c.py", cls + "        print(f\"{self.BASE}/listen\")\n", TierMentioned},
+		"only a dict lookup": {"app/c.py", cls + "        return seen.get(self.BASE)\n", TierMentioned},
+	} {
+		t.Run(name, func(t *testing.T) {
+			inv, _ := scanTree(t, map[string]string{c.file: c.src})
+			wantTiers(t, inv, map[string]string{"deepgram": c.tier})
+		})
+	}
+}
+
+// An address defined or built in one file and requested in another that
+// imports it (autonomous-ai/openharness's deepgramListenUrl, 12-28).
+func TestAddressFromAnotherFile(t *testing.T) {
+	const u = "https://api.deepgram.com/v1/listen"
+	const tsConst = "export const DG = \"" + u + "\";\n"
+	const tsFn = "export function dgUrl(p: string): string {\n  return `" + u + "?${p}`;\n}\n"
+	const post = "export async function t(b: Buffer) {\n  return fetch(%s, { method: \"POST\", body: b });\n}\n"
+	send := func(imp, arg string) string { return imp + "\n" + strings.Replace(post, "%s", arg, 1) }
+	const pyFn = "def dg(p):\n    return f\"" + u + "?{p}\"\n"
+	pySend := func(imp, arg string) string {
+		return "import requests\n" + imp + "\n\ndef t(b):\n    return requests.post(" + arg + ", data=b)\n"
+	}
+	goSend := func(imp, arg string) string {
+		return "package b\n\nimport (\n\t\"net/http\"\n" + imp + ")\n\nfunc t(b io.Reader) {\n\thttp.Post(" + arg + ", \"audio/wav\", b)\n}\n"
+	}
+	for name, c := range map[string]struct {
+		files map[string]string
+		tier  string
+	}{
+		"ts constant":            {map[string]string{"src/url.ts": tsConst, "src/b.ts": send(`import { DG } from "./url";`, "DG")}, TierCalled},
+		"ts constant, .js path":  {map[string]string{"src/url.ts": tsConst, "src/b.ts": send(`import { DG } from "./url.js";`, "DG")}, TierCalled},
+		"ts constant, alias":     {map[string]string{"src/url.ts": tsConst, "src/b.ts": send(`import { DG as X } from "@/url";`, "`${X}?a=1`")}, TierCalled},
+		"ts namespace":           {map[string]string{"src/url.ts": tsConst, "src/b.ts": send(`import * as urls from "./url";`, "urls.DG")}, TierCalled},
+		"ts list on lines":       {map[string]string{"src/url.ts": tsConst, "src/b.ts": send("import {\n  other,\n  DG,\n} from \"./url\";", "DG")}, TierCalled},
+		"ts require":             {map[string]string{"src/url.js": "const DG = \"" + u + "\";\nmodule.exports = { DG };\n", "src/b.js": send(`const { DG } = require("./url");`, "DG")}, TierCalled},
+		"ts folder index":        {map[string]string{"src/url/index.ts": tsConst, "src/b.ts": send(`import { DG } from "./url";`, "DG")}, TierCalled},
+		"ts function":            {map[string]string{"src/url.ts": tsFn, "src/b.ts": send(`import { dgUrl } from "./url";`, `dgUrl("x")`)}, TierCalled},
+		"ts function, local":     {map[string]string{"src/url.ts": tsFn, "src/b.ts": "import { dgUrl } from \"./url\";\nexport async function t(b: Buffer) {\n  const url = dgUrl(\"x\");\n  return fetch(url, { method: \"POST\", body: b });\n}\n"}, TierCalled},
+		"ts arrow":               {map[string]string{"src/url.ts": "export const dgUrl = (p: string) => `" + u + "?${p}`;\n", "src/b.ts": send(`import { dgUrl } from "./url";`, `dgUrl("x")`)}, TierCalled},
+		"py constant":            {map[string]string{"app/config.py": "DG = \"" + u + "\"\n", "app/b.py": pySend("from app.config import DG", "DG")}, TierCalled},
+		"py relative, in lines":  {map[string]string{"app/config.py": "DG = \"" + u + "\"\n", "app/b.py": pySend("from .config import (\n    A,\n    DG,\n)", "DG")}, TierCalled},
+		"py module":              {map[string]string{"app/config.py": "DG = \"" + u + "\"\n", "app/b.py": pySend("from app import config", "config.DG")}, TierCalled},
+		"py function":            {map[string]string{"app/config.py": pyFn, "app/b.py": pySend("from app.config import dg", `dg("x")`)}, TierCalled},
+		"go same package":        {map[string]string{"b/url.go": "package b\n\nconst dg = \"" + u + "\"\n", "b/b.go": goSend("", "dg")}, TierCalled},
+		"go other package":       {map[string]string{"cfg/url.go": "package cfg\n\nconst DG = \"" + u + "\"\n", "b/b.go": goSend("\t\"example.com/x/cfg\"\n", "cfg.DG")}, TierCalled},
+		"go const block":         {map[string]string{"b/url.go": "package b\n\nconst (\n\ta  = 1\n\tdg = \"" + u + "\"\n)\n", "b/b.go": goSend("", "dg")}, TierCalled},
+		"go local variable":      {map[string]string{"b/url.go": "package b\n\nfunc x() {\n\ttgt := \"" + u + "\"\n\tprintln(tgt)\n}\n", "b/b.go": goSend("", "tgt")}, TierMentioned},
+		"ts value on next line":  {map[string]string{"src/url.ts": "export const DG =\n  \"" + u + "\";\n", "src/b.ts": send(`import { DG } from "./url";`, "DG")}, TierCalled},
+		"only printed":           {map[string]string{"src/url.ts": tsConst, "src/b.ts": "import { DG } from \"./url\";\nconsole.log(DG);\n"}, TierMentioned},
+		"never imported":         {map[string]string{"src/url.ts": tsConst, "src/b.ts": send(`const DG = process.env.X;`, "DG")}, TierMentioned},
+		"same name, other file":  {map[string]string{"src/url.ts": tsConst, "src/b.ts": send(`import { DG } from "./other";`, "DG")}, TierMentioned},
+		"sent only by a script":  {map[string]string{"src/url.ts": tsConst, "scripts/b.ts": send(`import { DG } from "../src/url";`, "DG")}, TierMentioned},
+		"commented out":          {map[string]string{"src/url.ts": tsConst, "src/b.ts": "import { DG } from \"./url\";\n// fetch(DG)\n"}, TierMentioned},
+		"model list, still none": {map[string]string{"src/url.ts": "export const DG = \"https://api.openai.com/v1/models\";\n", "src/b.ts": send(`import { DG } from "./url";`, "DG")}, ""},
+		"go, another package":    {map[string]string{"a/url.go": "package a\n\nconst dg = \"" + u + "\"\n", "b/b.go": goSend("", "dg")}, TierMentioned},
+	} {
+		t.Run(name, func(t *testing.T) {
+			inv, _ := scanTree(t, c.files)
+			if c.tier == "" {
+				notCalled(t, inv, "openai")
+				return
+			}
+			wantTiers(t, inv, map[string]string{"deepgram": c.tier})
+		})
+	}
+}
+
+// A zero-retention setting belongs to the vendor that reads it. OpenAI and
+// Anthropic have no such request option, so a Firecrawl, OpenRouter or AI
+// Gateway setting in the same file must not be reported as theirs.
+func TestZeroRetentionSettingOwner(t *testing.T) {
+	const ts = "import OpenAI from \"openai\";\nconst openai = new OpenAI();\nconst r = await openai.chat.completions.create({ model: \"gpt-4o\", messages });\n"
+	const py = "import os\nfrom openai import OpenAI\noai = OpenAI()\nr = oai.chat.completions.create(model=\"gpt-4o\", messages=m)\n"
+	const orFetch = "const q = await fetch(\"https://openrouter.ai/api/v1/chat/completions\", { method: \"POST\", headers: h, body: JSON.stringify({ model: \"x/y\", messages, provider: {\n  %s\n} }) });\n"
+	for name, c := range map[string]struct{ file, src, want string }{
+		"firecrawl js":    {"src/a.ts", ts + "import Firecrawl from \"@mendable/firecrawl-js\";\nconst fc = new Firecrawl({ apiKey: k });\nconst d = await fc.scrape(url, {\n  formats: [\"markdown\"],\n  zeroDataRetention: true,\n});\n", "firecrawl"},
+		"firecrawl py":    {"app/a.py", py + "from firecrawl import Firecrawl\nfc = Firecrawl(api_key=K)\nd = fc.scrape(url, zero_data_retention=True)\n", "firecrawl"},
+		"ai gateway":      {"src/a.ts", ts + "import { generateText } from \"ai\";\nimport { gateway } from \"@ai-sdk/gateway\";\nconst g = await generateText({ model: gateway(\"anthropic/claude-sonnet-4.5\"), prompt: p, providerOptions: { gateway: { zeroDataRetention: true } } });\n", "vercel-ai-gateway"},
+		"openrouter zdr":  {"src/a.ts", ts + strings.Replace(orFetch, "%s", "zdr: true,", 1), "openrouter"},
+		"openrouter deny": {"src/a.ts", ts + strings.Replace(orFetch, "%s", "data_collection: \"deny\",", 1), "openrouter"},
+		"openrouter py":   {"app/a.py", py + "orc = OpenAI(base_url=\"https://openrouter.ai/api/v1\", api_key=K)\nq = orc.chat.completions.create(model=\"x/y\", messages=m, extra_body={\"provider\": {\"zdr\": True}})\n", "openrouter"},
+		"openrouter only": {"app/a.py", "from openai import OpenAI\norc = OpenAI(base_url=\"https://openrouter.ai/api/v1\", api_key=K)\nq = orc.chat.completions.create(model=\"x/y\", messages=m, extra_body={\"provider\": {\"zdr\": True}})\n", "openrouter"},
+		"own plan field":  {"src/a.ts", ts + "export const customer = { plan: \"x\", zeroDataRetention: true };\n", ""},
+		"own model table": {"src/a.ts", ts + "export const M = [\n  { id: \"gpt-4o\", zdr: true },\n];\n", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			inv, _ := scanTree(t, map[string]string{c.file: c.src})
+			var got []string
+			for _, p := range inv.Providers {
+				if contains(p.Flags, "zdr-requested") {
+					got = append(got, p.ID)
+				}
+			}
+			if strings.Join(got, ",") != c.want {
+				t.Errorf("zero retention credited to %v, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+// The Vercel AI SDK, any model behind it: Sentry 11 records its calls unless
+// the call opts out. Run on ai 5.0.304, 6.0.352 and 7.1.21 with @sentry/node
+// 11.29.0 (2026-12-28).
+func TestSentryRecordsAISDKCalls(t *testing.T) {
+	const gw, bedrock, openai = `"openai/gpt-5"`, `bedrock("anthropic.claude-sonnet-4-5")`, `openai("gpt-4o")`
+	call := func(model, opts string) string {
+		imp := map[string]string{bedrock: "import { bedrock } from \"@ai-sdk/amazon-bedrock\";\n", openai: "import { openai } from \"@ai-sdk/openai\";\n"}[model]
+		return "import { generateText } from \"ai\";\n" + imp + "export const r = await generateText({\n  model: " + model + ",\n  prompt: q,\n" + opts + "});\n"
+	}
+	const off = "  experimental_telemetry: { isEnabled: true, recordInputs: false, recordOutputs: false },\n"
+	for _, c := range []struct{ name, sentry, file, src, want string }{
+		{"gateway string", "^11.2.0", "src/llm.ts", call(gw, ""), TierCalled},
+		{"bedrock", "^11.2.0", "src/llm.ts", call(bedrock, ""), TierCalled},
+		{"openai", "^11.2.0", "src/llm.ts", call(openai, ""), TierCalled},
+		{"telemetry on", "^11.2.0", "src/llm.ts", call(bedrock, "  telemetry: { isEnabled: true },\n"), TierCalled},
+		{"answers still go", "^11.2.0", "src/llm.ts", call(openai, "  experimental_telemetry: { recordInputs: false },\n"), TierCalled},
+		{"text left out", "^11.2.0", "src/llm.ts", call(bedrock, off), ""},
+		{"text left out, openai", "^11.2.0", "src/llm.ts", call(openai, off), ""},
+		{"telemetry off", "^11.2.0", "src/llm.ts", call(openai, "  experimental_telemetry: { isEnabled: false },\n"), ""},
+		{"telemetry from elsewhere", "^11.2.0", "src/llm.ts", call(openai, "  experimental_telemetry: aiTelemetry,\n"), TierMentioned},
+		{"one call of two opts out", "^11.2.0", "src/llm.ts", call(openai, off) + "await generateText({ model: openai(\"gpt-4o\"), prompt: q });\n", TierCalled},
+		{"old Sentry", "^10.2.0", "src/llm.ts", call(bedrock, ""), ""},
+		{"only a test calls it", "^11.2.0", "src/llm.test.ts", call(bedrock, ""), ""},
+		{"types only", "^11.2.0", "src/ui.ts", "import type { UIMessage } from \"ai\";\nexport type M = UIMessage;\n", ""},
+		{"embeddings only", "^11.2.0", "src/llm.ts", "import { embed } from \"ai\";\nawait embed({ model: \"openai/text-embedding-3-small\", value: q });\n", ""},
+	} {
+		inv, _ := scanTree(t, map[string]string{"package.json": "{\"dependencies\": {\"ai\": \"^6.0.0\", \"@sentry/node\": \"" + c.sentry + "\"}}\n",
+			c.file: c.src, "src/instrument.ts": "import * as Sentry from \"@sentry/node\";\nSentry.init({ dsn, tracesSampleRate: 1 });\n"})
+		if got := tierOf(inv, "sentry-ai"); got != c.want {
+			t.Errorf("%s: tier %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// Setting dataCollection for something else leaves prompt recording on. Run on
+// @sentry/node 11.29.0 (2026-12-28); shapes from public repos.
+func TestSentryDataCollectionWithoutGenAI(t *testing.T) {
+	for _, c := range []struct{ name, file, opts, want string }{
+		{"setup template, all commented out", "sentry.server.config.ts", "dataCollection: {\n    // userInfo: false,\n    // httpBodies: [],\n    // genAI: { inputs: false, outputs: false },\n  },", TierCalled},
+		{"bodies only", "sentry.server.config.ts", "dataCollection: {\n    // Prompts stay out of Sentry.\n    httpBodies: [],\n  },", TierCalled},
+		{"nested objects", "sentry.server.config.ts", "dataCollection: { userInfo: false, cookies: { deny: [\"a\"] } },", TierCalled},
+		{"link in a comment", "sentry.server.config.ts", "// https://docs.sentry.io/options/#dataCollection", TierCalled},
+		{"genAI off", "sentry.server.config.ts", "dataCollection: { userInfo: false, genAI: { inputs: false, outputs: false } },", ""},
+		{"set elsewhere", "sentry.server.config.ts", "dataCollection: SHARED,", ""},
+		{"shorthand", "sentry.server.config.ts", "dataCollection,", ""},
+		{"spread inside", "sentry.server.config.ts", "dataCollection: { ...SHARED, userInfo: false },", ""},
+		{"edge runtime is not traced", "sentry.edge.config.ts", "", ""},
+		{"the browser's SDK", "web/src/monitoring.ts", "", ""},
+	} {
+		pkg := "@sentry/nextjs"
+		if strings.HasPrefix(c.file, "web/") {
+			pkg = "@sentry/react"
+		}
+		inv, _ := scanTree(t, map[string]string{"package.json": "{\"dependencies\": {\"openai\": \"^6.0.0\", \"@sentry/nextjs\": \"^11.2.0\"}}\n",
+			"src/llm.ts": "import OpenAI from \"openai\";\nconst c = new OpenAI();\nawait c.chat.completions.create({ model: \"gpt-4o\", messages });\n",
+			c.file:       "import * as Sentry from \"" + pkg + "\";\nSentry.init({\n  dsn,\n  tracesSampleRate: 1,\n  " + c.opts + "\n});\n"})
+		if got := tierOf(inv, "sentry-ai"); got != c.want {
+			t.Errorf("%s: tier %q, want %q", c.name, got, c.want)
+		}
+	}
 }

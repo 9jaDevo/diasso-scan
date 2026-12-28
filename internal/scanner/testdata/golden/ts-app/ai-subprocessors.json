@@ -5,7 +5,7 @@
   "files_scanned": 7,
   "code_files_analysed": 5,
   "files_skipped_by_type": 1,
-  "rules_version": 31,
+  "rules_version": 32,
   "providers": [
     {
       "id": "google-gemini",
@@ -353,9 +353,6 @@
       "match": "chat.completions.create",
       "purpose": "chat / text generation",
       "model": "meta-llama/llama-3.1-70b-instruct",
-      "flags": [
-        "zdr-requested"
-      ],
       "data_categories": [
         "user prompts / messages"
       ]

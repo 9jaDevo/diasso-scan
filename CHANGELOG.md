@@ -4,6 +4,21 @@ All notable changes to Diasso Scan, called ai-inventory before v0.4.0. Versions 
 
 ## Unreleased
 
+## v0.5.26 (2026-12-28)
+
+- We got "zero data retention requested" wrong. Say your code sets it for OpenRouter, Firecrawl or the Vercel AI Gateway. Then the report could say you asked OpenAI for it, or Groq, just because that was the first AI vendor in the file. I think that's the worst bug we've had so far. It's fixed. If you have an old report with that note, please run it again.
+- Some tracing tools have a setting that leaves the prompt out. If your code sets it, the report shows it now with the file and line. It works for LangSmith, Phoenix, Traceloop and PostHog.
+- Langfuse wants a mask function you write yourself. The report says it's there. We can't tell what it removes, so read it. Same for Braintrust and Opik.
+- `LANGSMITH_HIDE_INPUTS=True` does nothing. I tested it and the prompts still go out. LangSmith only takes `true` in small letters. You get a warning for that now. `1` doesn't work either.
+- Deepgram trains on your audio unless the request has `mip_opt_out=true`. The report tells you if your code sends it or not. You need it on every call, and we only check that it's there at all.
+- We missed a call when the address was kept in the class, like `self.BASE` in Python or `this.host` in TypeScript. Now it's found, for all vendors. I ran it on 65 public repos and it found 4 more calls in 3 of them. I read all 4 and they are real.
+- We also missed a call when one file has the address and another file imports it and sends the request. That works now for Python, TypeScript and Go. On 137 public repos it changed just one, and it was right there. A big repo takes about 10% longer to scan.
+- Sentry 11 for JavaScript and Sentry 3 for Python record your prompts by default. We missed that for some apps. One is the Vercel AI SDK with Bedrock or the Vercel gateway, another is when you set `dataCollection` but forget `genAI`. I ran both and the prompts go out. It's fixed. And if you turned recording off, on the call or with `auto_enabling_integrations=False`, the report respects that now.
+- C# apps that use the official Anthropic or Google Gen AI client now show the vendor as called. Before it was only a mention. This one is from @Nitjsefnie (#107).
+- A payload class from another vendor isn't a call anymore. `models.FieldCondition()` from Qdrant only builds a filter, it doesn't send anything. @TurkishTM found it and fixed it (#108).
+- Groq, OpenAI and Anthropic are found when you use them through TanStack AI. Thanks @flaviomartil (#111).
+- Anthropic and Mistral are found in Go when the app uses langchaingo. Thanks @ds0008 (#112).
+
 ## v0.5.25 (2026-12-28)
 
 - Sentry's new SDKs record prompts and answers by default once tracing is on. That's Python 3 and JavaScript 11. If your repo has one of them next to OpenAI, Anthropic or LangChain, Sentry is on the list now. You don't need to have set up its AI integration. I ran it on 119 public repos that use Sentry and AI, and it added Sentry to 13.

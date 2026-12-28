@@ -10,8 +10,8 @@
   "truncated": [
     "scripts/pattern_descriptions/pattern_extracts.json: skipped, data file larger than 256 KB"
   ],
-  "tool_version": "v0.5.25",
-  "rules_version": 31,
+  "tool_version": "v0.5.26",
+  "rules_version": 32,
   "providers": [
     {
       "id": "aimlapi",
