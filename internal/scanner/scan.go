@@ -51,6 +51,7 @@ type Finding struct {
 	family    string   // model family
 	aiOnly    bool     // keep only if the file references an AI provider or library
 	routed    bool     // "vendor/model" id: under a gateway the gateway receives the data
+	liteProxy bool     // model: the model: key of a litellm_params block, a LiteLLM proxy's route
 	liteRoute bool     // model: a LiteLLM "provider/model" id in a repo that imports LiteLLM, which sends to that provider
 	text      bool     // model: inside a longer string or under a placeholder / example key (help text)
 	lcRoute   bool     // model: a LangChain "provider:model" id in a repo that calls init_chat_model, which sends to that provider
@@ -511,6 +512,8 @@ func fileKind(rel string) string {
 		return "npm"
 	case low == "composer.json":
 		return "composer"
+	case dockerfile(low):
+		return "config"
 	case strings.HasSuffix(low, ".yml.erb") || strings.HasSuffix(low, ".yaml.erb"): // Rails config with ERB env reads
 		return "config"
 	case strings.HasSuffix(low, ".d.ts") || strings.HasSuffix(low, ".d.mts") || strings.HasSuffix(low, ".d.cts"):
@@ -1196,6 +1199,9 @@ func scanFile(ctx context.Context, rel, kind string, raw []string) (out []Findin
 		lines = rubyLines(raw)
 	default:
 		copy(lines, raw)
+		if dockerfile(strings.ToLower(path.Base(rel))) {
+			lines = dockerEnv(raw)
+		}
 	}
 	// composer.json: the top-level require object names the packages the app
 	// ships; require-dev and composer.lock list tooling and transitive ones.
@@ -1320,7 +1326,20 @@ func scanFile(ctx context.Context, rel, kind string, raw []string) (out []Findin
 			}
 		}
 	}
+	proxyModel := map[int]string{}
 	if kind == "config" { // Spring AI / LangChain4j credential properties (springAuto)
+		proxyModel = liteProxyModels(lines)
+		for i := range lines { // in line order: a map's own order changes from run to run
+			id := proxyModel[i]
+			// "anthropic/*" and ids of no known family: the prefix alone names the vendor
+			pre, rest, _ := strings.Cut(id, "/")
+			if _, ok := classifyModel(id); !ok && litePrefix[pre] != "" && (rest == "*" || modelCharset.MatchString(id) && !tokenish.MatchString(id) && !keyRe.MatchString(id)) {
+				if rest != "*" && !looksRouted(rest) {
+					id = pre + "/..." // could be a pasted key: never printed
+				}
+				add(&out, Finding{File: rel, Line: i + 1, Kind: "model", Provider: litePrefix[pre], Match: id, liteProxy: true})
+			}
+		}
 		for _, k := range springKeys(lines) {
 			if k.base != "" {
 				b := Finding{File: rel, Line: k.line + 1, Kind: "sdk-base", Provider: k.base, Match: "spring-" + k.id}
@@ -1887,6 +1906,7 @@ func scanFile(ctx context.Context, rel, kind string, raw []string) (out []Findin
 				// help or example text: "e.g. 'anthropic/claude-x'", placeholder="openai/gpt-4o-mini"
 				mf.text = code && (inLiteral(line[:litAt[li]]) || exampleKeyRe.MatchString(valuePrefix(line, litAt[li])))
 				mf.lcVal = codeValue(kind, line, litAt[li], lit)
+				mf.liteProxy = proxyModel[i] != ""
 				add(&out, mf)
 			}
 		}
@@ -5237,10 +5257,13 @@ func resolve(all []Finding) []Finding {
 			// 'anthropic/claude-opus-4-7'"); openai/ is LiteLLM's route to any
 			// OpenAI-compatible server, so it names OpenAI only for an OpenAI
 			// model (TrendRadar's openai/deepseek-chat is DeepSeek's API).
-			if pre, rest, _ := strings.Cut(f.Match, "/"); liteRepo && !f.Dev && !f.text && rest != "" &&
-				(!strings.HasSuffix(pre, "openai") || modelFamily(rest) == "openai") {
+			// A proxy config needs no litellm import, and its bare ids go to their maker.
+			if pre, rest, _ := strings.Cut(f.Match, "/"); (liteRepo && rest != "" || f.liteProxy) && !f.Dev && !f.text &&
+				(!strings.HasSuffix(pre, "openai") || modelFamily(rest) == "openai" || f.liteProxy && rest == "*") {
 				if id := liteVendor(f.Match); id != "" {
 					f.Provider, f.liteRoute = id, true
+				} else if f.liteProxy && f.family == "" && f.Provider != "" {
+					f.liteRoute = true
 				}
 			}
 			// The same for LangChain: a "provider:model" id in product code of a

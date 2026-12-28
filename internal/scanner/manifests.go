@@ -120,3 +120,48 @@ func pubspecNames(raw []string) []string {
 	}
 	return names
 }
+
+var (
+	dockerNameRe = regexp.MustCompile(`^(?:dockerfile|containerfile)(?:[.-][\w.-]+)?$|\.(?:dockerfile|containerfile)$`)
+	dockerDevRe  = regexp.MustCompile(`(?:^|[._-])(?:dev|develop|development|devcontainer|local|test|tests|testing|ci|example)(?:$|[._-])`)
+	dockerEnvRe  = regexp.MustCompile(`(?i)^\s*ENV\s+(.*)$`)
+	dockerPairRe = regexp.MustCompile(`([A-Za-z_]\w*)=("[^"]*"|'[^']*'|\S*)`)
+	dockerOldRe  = regexp.MustCompile(`^([A-Za-z_]\w*)\s+([^=\s].*)$`)
+)
+
+// dockerfile: a Dockerfile of the shipped image (low: the lower-cased file name).
+func dockerfile(low string) bool {
+	return dockerNameRe.MatchString(low) && !dockerDevRe.MatchString(low)
+}
+
+// dockerEnv keeps a Dockerfile's ENV settings, each on its own line number, and
+// blanks the rest: a RUN or ADD fetches things at build time.
+// ponytail: one setting per line; with several, the vendor address wins.
+func dockerEnv(raw []string) []string {
+	out := make([]string, len(raw))
+	in := false
+	for i, l := range raw {
+		t := strings.TrimSpace(l)
+		if t == "" || t[0] == '#' {
+			continue // allowed inside a continued ENV
+		}
+		if !in {
+			m := dockerEnvRe.FindStringSubmatch(l)
+			if m == nil {
+				continue
+			}
+			t = strings.TrimSpace(m[1])
+		}
+		in = strings.HasSuffix(t, "\\")
+		t = strings.TrimSpace(strings.TrimSuffix(t, "\\"))
+		if m := dockerOldRe.FindStringSubmatch(t); m != nil {
+			t = m[1] + "=" + m[2]
+		}
+		for _, p := range dockerPairRe.FindAllString(t, -1) {
+			if out[i] == "" || strings.Contains(p, "://") && !strings.Contains(out[i], "://") {
+				out[i] = p
+			}
+		}
+	}
+	return out
+}

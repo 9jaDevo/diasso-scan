@@ -32,9 +32,10 @@ type provider struct {
 // 12 = v0.5.3, 13 = v0.5.4, 14 = v0.5.7, 15 = v0.5.8, 16 = v0.5.10, 17 = v0.5.11,
 // 18 = v0.5.12, 19 = v0.5.13, 20 = v0.5.14, 21 = v0.5.15, 22 = v0.5.16,
 // 23 = v0.5.17, 24 = v0.5.18, 25 = v0.5.19, 26 = v0.5.20, 27 = v0.5.21,
-// 28 = v0.5.22
+// 28 = v0.5.22,
+// 29 = v0.5.23
 // (inventories before v0.2.0 carry no version).
-const RulesVersion = 28
+const RulesVersion = 29
 
 // ponytail: a static table, not a plugin system. Adding a vendor = one entry
 // here (+ a model family below if it has proprietary model ids).
@@ -928,6 +929,12 @@ var litePrefix = map[string]string{
 	"nvidia_nim": "nvidia", "ai21": "ai21", "ai21_chat": "ai21", "dashscope": "dashscope", "moonshot": "moonshot",
 	"nebius": "nebius", "novita": "novita", "hyperbolic": "hyperbolic", "github": "github-models", "ollama": "ollama",
 	"ollama_chat": "ollama", "hosted_vllm": "vllm", "vllm": "vllm", "llamafile": "local", "lm_studio": "local",
+	// 12-28, names from LlmProviders in LiteLLM's types/utils.py
+	"jina_ai": "jina", "zai": "zhipu", "baseten": "baseten", "sagemaker": "sagemaker", "sagemaker_chat": "sagemaker", "volcengine": "volcengine",
+	"modelscope": "modelscope", "inception": "inception", "v0": "v0", "watsonx": "ibm-watsonx", "watsonx_text": "ibm-watsonx", "deepgram": "deepgram",
+	"elevenlabs": "elevenlabs", "assemblyai": "assemblyai", "github_copilot": "github-copilot", "snowflake": "snowflake-cortex", "meta_llama": "meta-llama",
+	"stability": "stability", "cometapi": "cometapi", "aiml": "aimlapi", "oci": "oci-genai", "vercel_ai_gateway": "vercel-ai-gateway", "edenai": "edenai",
+	"minimax": "minimax", "cloudflare": "cloudflare-ai", "runwayml": "runway", "black_forest_labs": "bfl", "fal_ai": "fal",
 }
 
 // liteVendor: the vendor a LiteLLM-style model id goes to. "anthropic/claude-x"

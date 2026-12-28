@@ -3,15 +3,15 @@
   "repo": "github.com/danielmiessler/fabric",
   "commit": "1fd2ce8bd7bf3597d8180a5a4f5bb3f41fea97c3",
   "disclaimer": "The client confirms the final subprocessor list; this report points to evidence. Generated from source code. Code shows what the application requests from each vendor (endpoints, models, flags); it cannot show what the vendor does with the data, contract terms (DPA, zero-data-retention agreements) or account-level settings. Treat every answer as a draft.",
-  "files_scanned": 353,
+  "files_scanned": 354,
   "code_files_analysed": 290,
-  "files_skipped_by_type": 466,
+  "files_skipped_by_type": 465,
   "files_size_limited": 1,
   "truncated": [
     "scripts/pattern_descriptions/pattern_extracts.json: skipped, data file larger than 256 KB"
   ],
-  "tool_version": "v0.5.22",
-  "rules_version": 28,
+  "tool_version": "v0.5.23",
+  "rules_version": 29,
   "providers": [
     {
       "id": "aimlapi",

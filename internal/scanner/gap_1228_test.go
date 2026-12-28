@@ -345,3 +345,60 @@ func TestScanContextCancel(t *testing.T) {
 		t.Errorf("cancelled: %v, %v", inv, err)
 	}
 }
+
+// A LiteLLM proxy config is where the proxy sends each request; the repo around it often has no litellm import.
+func TestLiteLLMProxyConfig(t *testing.T) {
+	cfg := func(params string) map[string]string {
+		return one("deploy/litellm.yaml", "model_list:\n  - model_name: chat\n    litellm_params:\n"+params+"litellm_settings:\n  drop_params: true\n")
+	}
+	const bedrock = "      model: bedrock/anthropic.claude-sonnet-4-5-20250929-v1:0\n"
+	checkCalled(t, []calledCase{
+		{"bedrock", cfg(bedrock + "      aws_region_name: eu-west-1\n"), "bedrock"},
+		{"model is not the first key", cfg("      api_key: os.environ/GROQ_API_KEY\n      # fast one\n      model: \"groq/llama-3.3-70b-versatile\"\n"), "groq"},
+		{"bare id goes to its maker", cfg("      model: gpt-4o\n      api_key: os.environ/K\n"), "openai"},
+		{"two entries", cfg(bedrock + "  - model_name: b\n    litellm_params:\n      model: anthropic/claude-haiku-4-5\n"), "anthropic,bedrock"},
+		{"openai/ with an own server is not OpenAI", cfg("      model: openai/gpt-4o\n      api_base: http://vllm.internal:8000/v1\n"), ""},
+		{"own server on another entry", cfg("      model: openai/gpt-4o\n  - model_name: b\n    litellm_params:\n      model: openai/my-model\n      api_base: http://vllm.internal:8000/v1\n"), "openai"},
+		{"commented out", cfg("#      model: anthropic/claude-haiku-4-5\n      api_key: x\n"), ""},
+		{"an id outside litellm_params", one("models.yaml", "models:\n  - model: anthropic/claude-haiku-4-5\n"), ""},
+		{"wildcards", cfg("      model: \"anthropic/*\"\n  - model_name: b\n    litellm_params:\n      model: openai/*\n"), "anthropic,openai"},
+		{"openai wildcard with an own server", cfg("      model: openai/*\n      api_base: os.environ/VLLM\n"), ""},
+		{"comment after the key", one("litellm.yaml", "model_list:\n  - model_name: a\n    litellm_params: # see the docs\n"+bedrock), "bedrock"},
+		{"id we have no family for", cfg("      model: jina_ai/jina-embeddings-v3\n"), "jina"},
+		{"GitHub Models", cfg("      model: github/gpt-4o\n"), "github-models"},
+		{"wildcard in examples", one("examples/litellm.yaml", "model_list:\n  - model_name: a\n    litellm_params:\n      model: anthropic/*\n"), ""},
+		{"docs folder", one("examples/litellm.yaml", "model_list:\n  - model_name: a\n    litellm_params:\n"+bedrock), ""},
+	})
+}
+
+// A Dockerfile's ENV lines are settings like a compose file's. Nothing else in it is read.
+func TestDockerfileEnv(t *testing.T) {
+	const app = "from openai import OpenAI\nc = OpenAI()\nc.chat.completions.create(model=\"gpt-4o\", messages=[])\n"
+	with := func(name, src string) map[string]string { return map[string]string{"app.py": app, name: src} }
+	checkCalled(t, []calledCase{
+		{"base URL", with("Dockerfile", "FROM python:3.12\nENV OPENAI_BASE_URL=https://openrouter.ai/api/v1\n"), "openrouter"},
+		{"quoted, several on a line", with("Dockerfile", "ENV A=1 OPENAI_BASE_URL=\"https://openrouter.ai/api/v1\" B=2\n"), "openrouter"},
+		{"continued", with("api/Dockerfile.prod", "env A=1 \\\n    # router\n    OPENAI_BASE_URL=https://openrouter.ai/api/v1\nRUN x\n"), "openrouter"},
+		{"old form", with("app.Dockerfile", "ENV OPENAI_BASE_URL https://openrouter.ai/api/v1\n"), "openrouter"},
+		{"commented out", with("Dockerfile", "# ENV OPENAI_BASE_URL=https://openrouter.ai/api/v1\n"), "openai"},
+		{"dev image", with("Dockerfile.dev", "ENV OPENAI_BASE_URL=https://openrouter.ai/api/v1\n"), "openai"},
+		{"downloads and commands", one("Dockerfile", "FROM ollama/ollama\nADD https://api.groq.com/openai/v1/models /m\nRUN curl https://api.openai.com/v1/models && OPENAI_BASE_URL=https://openrouter.ai/api/v1 make\n"), ""},
+		{"key only", one("Dockerfile", "ENV ANTHROPIC_API_KEY=\n"), ""},
+	})
+}
+
+// A key pasted where a model name goes must not reach a report: a name that
+// does not look like a model is shown as its vendor prefix only.
+func TestProxyConfigNeverPrintsUnknownName(t *testing.T) {
+	secret := strings.Repeat("8Amd", 3) + strings.Repeat("9hGV", 3) // made up
+	inv, all := scanTree(t, map[string]string{
+		"litellm.yaml": "model_list:\n  - model_name: a\n    litellm_params:\n      model: anthropic/" + secret + "\n      api_key: " + secret + "x\n",
+		"Dockerfile":   "ENV DB_PASSWORD " + secret + "\nENV OPENAI_BASE_URL=https://u:" + secret + "@openrouter.ai/api/v1 KEY=" + secret + "\n",
+	})
+	if strings.Contains(all, secret) {
+		t.Error("the secret is in a report")
+	}
+	if len(inv.Providers) == 0 || !strings.Contains(all, "anthropic/...") {
+		t.Error("Anthropic row lost")
+	}
+}

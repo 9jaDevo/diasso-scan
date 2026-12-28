@@ -304,3 +304,41 @@ func azureShared(urlPath string, lines []string, i int, hasOther, hasOpen func()
 	}
 	return "azure-openai", open && !other
 }
+
+var (
+	liteParamsRe = regexp.MustCompile(`^\s*(?:-\s+)?["']?litellm_params["']?:\s*(?:&\w+\s*)?$`)
+	liteModelRe  = regexp.MustCompile(`^\s*["']?model["']?:\s*["']?([^\s"']+)`)
+	liteBaseRe   = regexp.MustCompile(`^\s*["']?(?:api_base|base_url)["']?:\s*\S`)
+)
+
+// liteProxyModels: line -> model id, for the lines of a LiteLLM proxy config that
+// say where a request goes (model: under litellm_params:). An OpenAI-shaped id with its own
+// api_base is any compatible server, so that server's host is the evidence.
+// ponytail: block YAML only; a flow mapping (litellm_params: {model: x}) stays a mention.
+func liteProxyModels(lines []string) map[int]string {
+	out := map[int]string{}
+	for i, l := range lines {
+		if !liteParamsRe.MatchString(l) {
+			continue
+		}
+		in := len(l) - len(strings.TrimLeft(l, " -"))
+		at, id, base := -1, "", false
+		for j := i + 1; j < len(lines); j++ {
+			t := strings.TrimSpace(lines[j])
+			if t == "" || t[0] == '#' {
+				continue
+			}
+			if len(lines[j])-len(strings.TrimLeft(lines[j], " ")) <= in {
+				break
+			}
+			if m := liteModelRe.FindStringSubmatch(lines[j]); m != nil && at < 0 {
+				at, id = j, m[1]
+			}
+			base = base || liteBaseRe.MatchString(lines[j])
+		}
+		if pre, _, ok := strings.Cut(id, "/"); at >= 0 && !(base && (!ok || strings.HasSuffix(pre, "openai"))) {
+			out[at] = id
+		}
+	}
+	return out
+}

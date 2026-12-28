@@ -4,7 +4,11 @@ All notable changes to Diasso Scan, called ai-inventory before v0.4.0. Versions 
 
 ## Unreleased
 
+## v0.5.23 (2026-12-28)
+
 - The Docker image is public: `registry.gitlab.com/diasso-dev1/diasso-scan`, for amd64 and arm64.
+- A LiteLLM proxy config now counts as calling the vendors it routes to, wildcards like `anthropic/*` too. Before, a repo with just a `litellm_config.yaml` came out empty, or the vendor was only a mention. I tried it on 16 public configs. The old version did not get the full list for any of the 15 that use a known vendor, and this one gets all 15.
+- ENV lines in a Dockerfile are read, like the ones in a compose file. If yours points `OPENAI_BASE_URL` at OpenRouter, the report says OpenRouter now and not OpenAI.
 
 ## v0.5.22 (2026-12-28)
 
