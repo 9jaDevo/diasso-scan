@@ -36,9 +36,10 @@ type provider struct {
 // 29 = v0.5.23,
 // 30 = v0.5.24,
 // 31 = v0.5.25,
-// 32 = v0.5.26
+// 32 = v0.5.26,
+// 33 = v0.5.27
 // (inventories before v0.2.0 carry no version).
-const RulesVersion = 32
+const RulesVersion = 33
 
 // ponytail: a static table, not a plugin system. Adding a vendor = one entry
 // here (+ a model family below if it has proprietary model ids).
@@ -742,6 +743,12 @@ func init() {
 	for e := range envIndex {
 		envUpperUnderscore = envUpperUnderscore && upperUnderscore(e)
 	}
+	hostNeedsDot = true
+	for _, r := range hostRules {
+		for _, l := range r.re.hint.lits {
+			hostNeedsDot = hostNeedsDot && strings.ContainsAny(l, ".:")
+		}
+	}
 	for _, a := range appSignals {
 		appSignalHints = append(appSignalHints, hintOf(a.re.String()))
 	}
@@ -880,16 +887,25 @@ const seg = `(?:-(?:v?\d+(?:\.\d+)*(?:x\d+)?[a-z]?|mini|nano|pro|max|plus|turbo|
 // several words (gpt-4o-hunter2-db-password) is still not a model id.
 const unk = `(?:-[a-z]{3,10})?`
 
+// openHosts: vendors that serve other makers' open-weight models. One of them
+// in the file wins over the maker elsewhere in the repo.
+var openHosts = []string{"together", "fireworks", "openrouter", "groq", "deepinfra", "baseten", "cerebras", "siliconflow", "novita", "nvidia", "huggingface", "bedrock", "ollama", "vllm"}
+
 var families = []family{
 	{regexp.MustCompile(`^(?:gpt-\d+(?:\.\d+)?o?` + seg + unk + `|gpt-oss-\d+b|gpt-image-\d(?:\.\d)?(?:-mini)?|chatgpt-4o-latest|o[134](?:-mini|-pro|-preview|-deep-research)(?:-high|-low|-\d{4}-\d{2}-\d{2})?|text-embedding-(?:3-small|3-large|ada-002)|dall-e-[23]|whisper-1|tts-1(?:-hd)?|(?:omni|text)-moderation-(?:latest|stable|\d{4}-\d{2}-\d{2}))$`),
 		"openai", []string{"azure-openai", "openrouter", "bedrock", "openai"}, "openai"}, // gpt-oss also runs on Bedrock
-	{regexp.MustCompile(`^claude-(?:\d+(?:\.\d+)*|instant|opus|sonnet|haiku)` + seg + unk + `(?:@\d{8})?$`), "anthropic", []string{"bedrock", "google-vertex", "openrouter", "anthropic"}, "anthropic"},
+	{regexp.MustCompile(`^claude-(?:\d+(?:\.\d+)*|instant|opus|sonnet|haiku|fable)` + seg + unk + `(?:@(?:\d{8}|default))?$`), "anthropic", []string{"bedrock", "google-vertex", "openrouter", "anthropic"}, "anthropic"},
 	{regexp.MustCompile(`^(?:gemini-(?:\d+(?:\.\d+)*|pro|flash|ultra|nano|embedding|exp)` + seg + unk + `|text-embedding-00\d|text-multilingual-embedding-00\d|imagen-\d(?:\.\d)?` + seg + `)$`), "google", []string{"google-vertex", "openrouter", "google-gemini"}, "google-gemini"},
 	{regexp.MustCompile(`^(?:command-(?:r7b|r|a|light|nightly)` + seg + `|(?:embed|rerank)-(?:english|multilingual|v\d+(?:\.\d+)?)` + seg + `)$`), "cohere", []string{"bedrock", "cohere"}, "cohere"},
 	{regexp.MustCompile(`^(?:mistral-(?:large|medium|small|tiny|embed|ocr|saba)|codestral|pixtral|ministral|magistral|open-mi[sx]tral|devstral|voxtral)` + seg + `$`), "mistral", []string{"openrouter", "mistral"}, "mistral"}, // Bedrock ids carry a "mistral." prefix (bedrockModel)
-	{regexp.MustCompile(`^deepseek-(?:chat|reasoner|coder)` + seg + `$`), "deepseek", []string{"together", "fireworks", "openrouter", "bedrock", "deepseek"}, "deepseek"},
-	{regexp.MustCompile(`^grok-(?:\d+(?:\.\d+)*|beta|vision|code)` + seg + unk + `$`), "xai", []string{"openrouter", "xai"}, "xai"},
+	{regexp.MustCompile(`^deepseek-(?:chat|reasoner|coder|flash|r1|v\d+(?:\.\d+)*)` + seg + `$`), "deepseek", openHosts, "deepseek"},
+	{regexp.MustCompile(`^grok-(?:\d+(?:\.\d+)*|beta|vision|code|imagine-(?:image|video))` + seg + unk + `$`), "xai", []string{"openrouter", "xai"}, "xai"},
 	{regexp.MustCompile(`^voyage-(?:\d+(?:\.\d+)*|large|code|finance|law|multilingual|multimodal|context|lite)` + seg + `$`), "voyage", []string{"voyage"}, "voyage"},
+	{regexp.MustCompile(`^sonar-(?:pro|reasoning|deep-research)` + seg + `$`), "perplexity", []string{"openrouter", "perplexity"}, "perplexity"},
+	{regexp.MustCompile(`^glm-\d+(?:\.\d+)*v?` + seg + unk + `$`), "zhipu", openHosts, "zhipu"},
+	{regexp.MustCompile(`^kimi-k\d+(?:\.\d+)*` + seg + unk + `$`), "moonshot", openHosts, "moonshot"},
+	{regexp.MustCompile(`(?i)^minimax-m\d+(?:\.\d+)*` + seg + unk + `$`), "minimax", openHosts, "minimax"},
+	{regexp.MustCompile(`^qwen[\d.]*-(?:vl-|coder-|omni-|mt-)?(?:max|plus|flash|turbo)` + seg + `$`), "dashscope", openHosts, "dashscope"},
 	{regexp.MustCompile(`(?i)^(?:(?:meta-llama|mistralai|qwen|deepseek-ai)/[\w.-]+|google/gemma[\w.-]*|microsoft/phi[\w.-]*|llama-?[234][\w.-]*-(?:instruct|chat|\d+b)[\w.-]*|mixtral-[\w.-]+|qwen[\w.-]*-(?:instruct|chat|\d+b)[\w.-]*)$`), "open", []string{"groq", "together", "fireworks", "openrouter", "replicate", "huggingface", "bedrock", "ollama", "vllm", "tgi", "llamacpp", "hf-local"}, ""},
 }
 
@@ -897,8 +913,8 @@ var families = []family{
 // inference profile "eu.anthropic.claude-...". Group 1 is the geo prefix.
 // Newer ids drop the -vN suffix ("zai.glm-4.7-flash", "openai.gpt-oss-120b-1:0");
 // those need a hyphen and a digit, so "openai.types" or "meta.description" is
-// never a model (QA F2).
-var bedrockModel = regexp.MustCompile(`^(?:(us|eu|apac|global|us-gov)\.)?(?:(?:anthropic|amazon|meta|cohere|mistral|ai21|deepseek|qwen|openai|writer|stability)\.[\w.:-]+-v\d[\w.:-]*|(?:zai|moonshot|minimax|qwen|deepseek|openai|mistral|meta|google|nvidia)\.[a-z][\w.]*-[\w.:-]*\d[\w.:-]*)$`)
+// never a model (QA F2). Claude and Nova ids dropped it too ("anthropic.claude-opus-4-7").
+var bedrockModel = regexp.MustCompile(`^(?:(us|eu|apac|global|us-gov|au|ca|jp)\.)?(?:anthropic\.claude-[\w.:-]*\d[\w.:-]*|amazon\.(?:nova|titan)-[\w.:-]*\d[\w.:-]*|(?:anthropic|amazon|meta|cohere|mistral|ai21|deepseek|qwen|openai|writer|stability)\.[\w.:-]+-v\d[\w.:-]*|(?:zai|moonshot|minimax|qwen|deepseek|openai|mistral|meta|google|nvidia)\.[a-z][\w.]*-[\w.:-]*\d[\w.:-]*)$`)
 
 // routePrefix: "<router>/<model>" ids (LiteLLM, OpenRouter, Fireworks). A prefix
 // naming a gateway attributes the model to that gateway; a vendor prefix only

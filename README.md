@@ -113,7 +113,7 @@ All flags are in [docs/usage.md](docs/usage.md).
 - uses: actions/checkout@v7
   with:
     persist-credentials: false
-- uses: diasso-dev/diasso-scan@v0.5.26
+- uses: diasso-dev/diasso-scan@v0.5.27
   with:
     previous: .github/ai-subprocessors.json   # optional baseline
     fail-on-added: "true"                     # fail a PR that adds a vendor
@@ -192,4 +192,4 @@ Security issues: please report them privately, see [SECURITY.md](SECURITY.md).
 
 [MIT](LICENSE). Made by [Diasso](https://diasso.dev). We also answer whole security questionnaires, policy rows included, if you need that.
 
-The host names that label unlisted AI endpoints come from [models.dev](https://github.com/anomalyco/models.dev) (MIT). Its license is in [NOTICE](NOTICE).
+Part of the model names, and the host names that label unlisted AI endpoints, come from [models.dev](https://github.com/anomalyco/models.dev) (MIT). Its license is in [NOTICE](NOTICE).

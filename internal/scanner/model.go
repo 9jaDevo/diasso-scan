@@ -1,0 +1,108 @@
+package scanner
+
+import (
+	"regexp"
+	"strings"
+)
+
+// modelFamily: the family of a bare model id ("gpt-4o" -> "openai"), or "".
+func modelFamily(id string) string {
+	fam, _ := classifyBare(id)
+	return fam
+}
+
+// classifyModel recognizes a model id literal. The returned finding has
+// Provider set when the id itself names the vendor (bedrock ids, router
+// prefixes); otherwise family/cands are set for resolve(). Anything outside a
+// strict model-id shape is rejected, so arbitrary source text (query strings,
+// tokens, file names) can never reach a report as a "model".
+func classifyModel(lit string) (Finding, bool) {
+	lit = strings.TrimSpace(lit)
+	if !modelCharset.MatchString(lit) || fileExtRe.MatchString(lit) || tokenish.MatchString(lit) || keyRe.MatchString(lit) {
+		return Finding{}, false
+	}
+	model := Finding{Kind: "model", Match: lit, Model: lit}
+	if m := bedrockModel.FindStringSubmatch(lit); m != nil {
+		model.Provider = "bedrock"
+		if m[1] != "" {
+			model.Region = m[1] + " (cross-region inference profile)"
+		}
+		return model, true
+	}
+	// LangChain init_chat_model ids: "google_genai:gemini-2.5-flash".
+	if pre, rest, ok := strings.Cut(lit, ":"); ok && lcPrefix[pre]+pydPrefix[pre] != "" && !strings.Contains(rest, "/") {
+		if _, bare := classifyBare(rest); bare || looksRouted(rest) {
+			model.Provider = lcPrefix[pre]
+			if model.Provider == "" { // Pydantic AI: "google-gla:gemini-2.5-pro", "grok:grok-4"
+				model.Provider = pydPrefix[pre]
+			}
+			return model, true
+		}
+	}
+	if pre, rest, ok := strings.Cut(lit, "/"); ok && rest != "" {
+		_, bare := classifyBare(rest)
+		if vendorPrefixes[pre] && (bare || looksRouted(rest)) {
+			model.routed = true
+			switch {
+			case openWeightsRe.MatchString(rest): // google/gemma-3, google/embeddinggemma: weights anyone can run, not the vendor's API
+				model.family = "open"
+			case vendorPrefixFamily[pre] != "":
+				model.family = vendorPrefixFamily[pre]
+			case routePrefix[pre] != "":
+				model.Provider = routePrefix[pre]
+			default:
+				model.family = "open"
+			}
+			return model, true
+		}
+		if id := routePrefix[pre]; id != "" && (bare || (pre == "accounts" && strings.HasPrefix(rest, "fireworks/models/")) || (pre != "accounts" && looksRouted(rest)) || (pre == "typesafe-ai" && jevRe.MatchString(rest)) || pre == "openrouter" && makerModel(rest)) {
+			model.Provider = id
+			return model, true
+		}
+	}
+	if fam, ok := classifyBare(lit); ok {
+		model.family = fam
+		if fam == "anthropic" && strings.Contains(lit, "@") { // "claude-x@date" exists only on Vertex AI
+			model.Provider = "google-vertex"
+		}
+		return model, true
+	}
+	return Finding{}, false
+}
+
+// makerModel: "openai/gpt-5", what follows "openrouter/" in a model id.
+func makerModel(s string) bool {
+	pre, rest, ok := strings.Cut(s, "/")
+	_, bare := classifyBare(rest)
+	return ok && vendorPrefixes[pre] && (bare || looksRouted(rest))
+}
+
+// looksRouted: what follows a router prefix must look like a model id: no
+// underscore, at least one digit and one '-' or '.', and a known model family
+// word, so "openrouter/Passw0rd-xyz" or "openai/v1.0" is never a model.
+func looksRouted(s string) bool {
+	return routedRest.MatchString(s) && strings.ContainsAny(s, "0123456789") && strings.ContainsAny(s, "-.") && modelWordRe.MatchString(s)
+}
+
+var (
+	modelCharset = regexp.MustCompile(`^[\w./:@-]{3,100}$`)
+	fileExtRe    = regexp.MustCompile(`(?i)\.(?:json|jsonl|md|mdx|txt|lock|ya?ml|toml|py|ts|tsx|js|jsx|mjs|go|sh|png|jpe?g|svg|csv|html?)$`)
+	tokenish     = regexp.MustCompile(`[A-Za-z0-9]{30,}`)
+	routedRest   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.:-]*(?:/[A-Za-z0-9][A-Za-z0-9.:-]*)*$`)
+)
+
+// openWeightsRe: open-weights families published under a vendor's name on
+// Hugging Face (bench bug 8). ponytail: a list of names, extend as needed.
+var openWeightsRe = regexp.MustCompile(`(?i)^(?:\w*gemma|(?:flan-|m|by|umt)?t5|bert|electra|vit|siglip|owlv(?:it|2)|pegasus|gpt-oss|whisper-(?:tiny|base|small|medium|large)|clip-vit)\b`)
+
+func classifyBare(s string) (string, bool) {
+	for _, fm := range families {
+		if fm.re.MatchString(s) {
+			return fm.name, true
+		}
+	}
+	if fam := catalogModels[s]; fam != "" {
+		return fam, true
+	}
+	return "", false
+}

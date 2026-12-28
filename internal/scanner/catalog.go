@@ -21,3 +21,18 @@ var catalogHosts = func() map[string]struct{ ID, Name string } {
 	}
 	return m
 }()
+
+// catalogModels: exact model id -> its maker's family, from the same catalog,
+// for names the patterns in families do not know. Like any model id it never
+// picks a vendor alone: resolve() needs that vendor's client, key or endpoint.
+//
+//go:embed catalog_models.json
+var catalogModelsJSON []byte
+
+var catalogModels = func() map[string]string {
+	m := map[string]string{}
+	if err := json.Unmarshal(catalogModelsJSON, &m); err != nil {
+		panic("catalog_models.json: " + err.Error())
+	}
+	return m
+}()

@@ -6,8 +6,8 @@
   "files_scanned": 295,
   "code_files_analysed": 259,
   "files_skipped_by_type": 19,
-  "tool_version": "v0.5.26",
-  "rules_version": 32,
+  "tool_version": "v0.5.27",
+  "rules_version": 33,
   "providers": [
     {
       "id": "anthropic",

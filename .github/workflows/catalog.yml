@@ -1,9 +1,9 @@
 name: Catalog refresh
 
-# Weekly: regenerate internal/scanner/catalog_hosts.json from models.dev (MIT)
-# and open a pull request when the host table changed. The table only names
-# "Unlisted AI endpoint" rows; it never changes a tier, so a reviewer checks
-# the diff for odd hosts and merges.
+# Weekly: regenerate catalog_hosts.json and catalog_models.json in
+# internal/scanner from models.dev (MIT) and open a pull request when either
+# changed. Hosts only name "Unlisted AI endpoint" rows and a model id never
+# picks a vendor alone, so a reviewer checks the diff for odd names and merges.
 # Needs "Allow GitHub Actions to create and approve pull requests" in the
 # repo's Actions settings. A PR opened with GITHUB_TOKEN does not start CI
 # by itself: close and reopen it, or push to its branch, to run the checks.
@@ -33,7 +33,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if git diff --quiet -- internal/scanner/catalog_hosts.json; then
+          if git diff --quiet -- internal/scanner/catalog_hosts.json internal/scanner/catalog_models.json; then
             echo "catalog unchanged"
             exit 0
           fi
@@ -45,8 +45,8 @@ jobs:
           fi
           git switch -c "$branch"
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -m "catalog: refresh models.dev host names" -- internal/scanner/catalog_hosts.json
+            commit -m "catalog: refresh models.dev host and model names" -- internal/scanner/catalog_hosts.json internal/scanner/catalog_models.json
           git push origin "$branch"
           gh pr create --base "${{ github.event.repository.default_branch }}" --head "$branch" \
-            --title "catalog: refresh models.dev host names" \
-            --body "Weekly regeneration of internal/scanner/catalog_hosts.json from https://models.dev/api.json (MIT). These names only label Unlisted AI endpoint rows and never change a tier. Check the diff for hosts that look wrong before merging."
+            --title "catalog: refresh models.dev host and model names" \
+            --body "Weekly regeneration of catalog_hosts.json and catalog_models.json from https://models.dev/api.json (MIT). Check the diff for hosts or model names that look wrong before merging."

@@ -10,8 +10,8 @@
   "truncated": [
     "scripts/pattern_descriptions/pattern_extracts.json: skipped, data file larger than 256 KB"
   ],
-  "tool_version": "v0.5.26",
-  "rules_version": 32,
+  "tool_version": "v0.5.27",
+  "rules_version": 33,
   "providers": [
     {
       "id": "aimlapi",
@@ -43,7 +43,9 @@
       "purposes": [
         "LLM API (purpose not determined from code)"
       ],
-      "models": [],
+      "models": [
+        "qwen3-max"
+      ],
       "regions": [],
       "endpoints": [
         "dashscope.aliyuncs.com"
@@ -53,7 +55,7 @@
       "files": [
         "internal/plugins/ai/openai_compatible/providers_config.go"
       ],
-      "evidence_count": 1
+      "evidence_count": 2
     },
     {
       "id": "bedrock",
@@ -68,7 +70,9 @@
         "amazon.nova-pro-v1:0",
         "anthropic.claude-haiku-4-5-20251001-v1:0",
         "anthropic.claude-opus-4-6-v1",
+        "anthropic.claude-sonnet-4-6",
         "eu.anthropic.claude-opus-4-6-v1",
+        "eu.anthropic.claude-sonnet-4-6",
         "us.amazon.nova-pro-v1:0",
         "us.anthropic.claude-3-5-haiku-20241022-v1:0",
         "us.anthropic.claude-3-5-sonnet-20240620-v1:0",
@@ -83,6 +87,7 @@
         "us.anthropic.claude-opus-4-6-v1",
         "us.anthropic.claude-opus-4-6-v1:0",
         "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+        "us.anthropic.claude-sonnet-4-6",
         "us.meta.llama3-3-70b-instruct-v1:0"
       ],
       "regions": [
@@ -99,7 +104,7 @@
         "internal/plugins/ai/azureaigateway/backend_bedrock.go",
         "internal/plugins/ai/bedrock/bedrock.go"
       ],
-      "evidence_count": 27
+      "evidence_count": 32
     },
     {
       "id": "anthropic",
@@ -112,6 +117,7 @@
       ],
       "models": [
         "claude-3",
+        "claude-fable-5",
         "claude-haiku-4-5",
         "claude-haiku-5",
         "claude-opus-4-0",
@@ -147,7 +153,7 @@
         "internal/server/provider_error.go",
         "docs/examples/fact-checked-brief.yaml"
       ],
-      "evidence_count": 43
+      "evidence_count": 45
     },
     {
       "id": "atlascloud",
@@ -450,7 +456,11 @@
       "purposes": [
         "LLM API (purpose not determined from code)"
       ],
-      "models": [],
+      "models": [
+        "MiniMax-M2.7",
+        "MiniMax-M2.7-highspeed",
+        "MiniMax-M3"
+      ],
       "regions": [],
       "endpoints": [
         "api.minimax.io"
@@ -460,7 +470,7 @@
       "files": [
         "internal/plugins/ai/openai_compatible/providers_config.go"
       ],
-      "evidence_count": 1
+      "evidence_count": 4
     },
     {
       "id": "mistral",
@@ -645,7 +655,11 @@
       "purposes": [
         "LLM API (purpose not determined from code)"
       ],
-      "models": [],
+      "models": [
+        "sonar-deep-research",
+        "sonar-pro",
+        "sonar-reasoning-pro"
+      ],
       "regions": [],
       "endpoints": [
         "api.perplexity.ai"
@@ -655,7 +669,7 @@
       "files": [
         "internal/plugins/ai/perplexity/perplexity.go"
       ],
-      "evidence_count": 1
+      "evidence_count": 4
     },
     {
       "id": "requesty",
@@ -806,7 +820,10 @@
       "purposes": [
         "LLM API (purpose not determined from code)"
       ],
-      "models": [],
+      "models": [
+        "kimi-k2-turbo-preview",
+        "kimi-k2.5"
+      ],
       "regions": [],
       "endpoints": [
         "api.together.xyz"
@@ -816,7 +833,7 @@
       "files": [
         "internal/plugins/ai/openai_compatible/providers_config.go"
       ],
-      "evidence_count": 1
+      "evidence_count": 3
     },
     {
       "id": "venice",
@@ -2325,6 +2342,14 @@
     },
     {
       "file": "internal/plugins/ai/anthropic/anthropic.go",
+      "line": 98,
+      "provider": "anthropic",
+      "kind": "model",
+      "match": "claude-fable-5",
+      "model": "claude-fable-5"
+    },
+    {
+      "file": "internal/plugins/ai/anthropic/anthropic.go",
       "line": 106,
       "provider": "anthropic",
       "kind": "model",
@@ -2338,6 +2363,14 @@
       "kind": "model",
       "match": "claude-sonnet-5-5",
       "model": "claude-sonnet-5-5"
+    },
+    {
+      "file": "internal/plugins/ai/anthropic/anthropic.go",
+      "line": 108,
+      "provider": "anthropic",
+      "kind": "model",
+      "match": "claude-fable-5",
+      "model": "claude-fable-5"
     },
     {
       "file": "internal/plugins/ai/anthropic/anthropic.go",
@@ -2639,6 +2672,15 @@
       "region": "us (cross-region inference profile)"
     },
     {
+      "file": "internal/plugins/ai/azureaigateway/backend_bedrock.go",
+      "line": 46,
+      "provider": "bedrock",
+      "kind": "model",
+      "match": "us.anthropic.claude-sonnet-4-6",
+      "model": "us.anthropic.claude-sonnet-4-6",
+      "region": "us (cross-region inference profile)"
+    },
+    {
       "file": "internal/plugins/ai/azureaigateway/backend_vertex_ai.go",
       "line": 32,
       "provider": "google-gemini",
@@ -2686,6 +2728,15 @@
     },
     {
       "file": "internal/plugins/ai/bedrock/bedrock.go",
+      "line": 91,
+      "provider": "bedrock",
+      "kind": "model",
+      "match": "us.anthropic.claude-sonnet-4-6",
+      "model": "us.anthropic.claude-sonnet-4-6",
+      "region": "us (cross-region inference profile)"
+    },
+    {
+      "file": "internal/plugins/ai/bedrock/bedrock.go",
       "line": 92,
       "provider": "bedrock",
       "kind": "model",
@@ -2722,6 +2773,14 @@
     },
     {
       "file": "internal/plugins/ai/bedrock/bedrock.go",
+      "line": 101,
+      "provider": "bedrock",
+      "kind": "model",
+      "match": "anthropic.claude-sonnet-4-6",
+      "model": "anthropic.claude-sonnet-4-6"
+    },
+    {
+      "file": "internal/plugins/ai/bedrock/bedrock.go",
       "line": 102,
       "provider": "bedrock",
       "kind": "model",
@@ -2746,12 +2805,30 @@
     },
     {
       "file": "internal/plugins/ai/bedrock/bedrock.go",
+      "line": 105,
+      "provider": "bedrock",
+      "kind": "model",
+      "match": "us.anthropic.claude-sonnet-4-6",
+      "model": "us.anthropic.claude-sonnet-4-6",
+      "region": "us (cross-region inference profile)"
+    },
+    {
+      "file": "internal/plugins/ai/bedrock/bedrock.go",
       "line": 106,
       "provider": "bedrock",
       "kind": "model",
       "match": "us.anthropic.claude-opus-4-6-v1",
       "model": "us.anthropic.claude-opus-4-6-v1",
       "region": "us (cross-region inference profile)"
+    },
+    {
+      "file": "internal/plugins/ai/bedrock/bedrock.go",
+      "line": 107,
+      "provider": "bedrock",
+      "kind": "model",
+      "match": "eu.anthropic.claude-sonnet-4-6",
+      "model": "eu.anthropic.claude-sonnet-4-6",
+      "region": "eu (cross-region inference profile)"
     },
     {
       "file": "internal/plugins/ai/bedrock/bedrock.go",
@@ -3733,6 +3810,14 @@
     },
     {
       "file": "internal/plugins/ai/openai_compatible/providers_config.go",
+      "line": 210,
+      "provider": "dashscope",
+      "kind": "model",
+      "match": "qwen3-max",
+      "model": "qwen3-max"
+    },
+    {
+      "file": "internal/plugins/ai/openai_compatible/providers_config.go",
       "line": 211,
       "provider": "xai",
       "kind": "model",
@@ -3765,6 +3850,22 @@
     },
     {
       "file": "internal/plugins/ai/openai_compatible/providers_config.go",
+      "line": 215,
+      "provider": "together",
+      "kind": "model",
+      "match": "kimi-k2-turbo-preview",
+      "model": "kimi-k2-turbo-preview"
+    },
+    {
+      "file": "internal/plugins/ai/openai_compatible/providers_config.go",
+      "line": 216,
+      "provider": "together",
+      "kind": "model",
+      "match": "kimi-k2.5",
+      "model": "kimi-k2.5"
+    },
+    {
+      "file": "internal/plugins/ai/openai_compatible/providers_config.go",
       "line": 217,
       "provider": "openrouter",
       "kind": "model",
@@ -3794,6 +3895,30 @@
       "kind": "model",
       "match": "deepseek-ai/DeepSeek-V3.2",
       "model": "deepseek-ai/DeepSeek-V3.2"
+    },
+    {
+      "file": "internal/plugins/ai/openai_compatible/providers_config.go",
+      "line": 228,
+      "provider": "minimax",
+      "kind": "model",
+      "match": "MiniMax-M3",
+      "model": "MiniMax-M3"
+    },
+    {
+      "file": "internal/plugins/ai/openai_compatible/providers_config.go",
+      "line": 229,
+      "provider": "minimax",
+      "kind": "model",
+      "match": "MiniMax-M2.7",
+      "model": "MiniMax-M2.7"
+    },
+    {
+      "file": "internal/plugins/ai/openai_compatible/providers_config.go",
+      "line": 230,
+      "provider": "minimax",
+      "kind": "model",
+      "match": "MiniMax-M2.7-highspeed",
+      "model": "MiniMax-M2.7-highspeed"
     },
     {
       "file": "internal/plugins/ai/openai_compatible/providers_config.go",
@@ -4347,6 +4472,30 @@
       "provider": "openai",
       "kind": "import",
       "match": "github.com/openai/openai-go/v3/responses"
+    },
+    {
+      "file": "internal/plugins/ai/perplexity/perplexity.go",
+      "line": 24,
+      "provider": "perplexity",
+      "kind": "model",
+      "match": "sonar-pro",
+      "model": "sonar-pro"
+    },
+    {
+      "file": "internal/plugins/ai/perplexity/perplexity.go",
+      "line": 25,
+      "provider": "perplexity",
+      "kind": "model",
+      "match": "sonar-reasoning-pro",
+      "model": "sonar-reasoning-pro"
+    },
+    {
+      "file": "internal/plugins/ai/perplexity/perplexity.go",
+      "line": 26,
+      "provider": "perplexity",
+      "kind": "model",
+      "match": "sonar-deep-research",
+      "model": "sonar-deep-research"
     },
     {
       "file": "internal/plugins/ai/perplexity/perplexity.go",

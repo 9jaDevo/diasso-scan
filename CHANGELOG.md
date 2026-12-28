@@ -4,6 +4,11 @@ All notable changes to Diasso Scan, called ai-inventory before v0.4.0. Versions 
 
 ## Unreleased
 
+## v0.5.27 (2026-12-28)
+
+- Java and Kotlin apps that use the official Google Gen AI or Cohere client now show the vendor as called. A Gemini client set to Vertex AI shows as Vertex AI. This one is from @Nitjsefnie (#117).
+- We missed a lot of new model names. Claude Fable was one. DeepSeek v4 and Kimi were too. So were the newer Claude names on Bedrock. They show up in the report now. The list is checked against [models.dev](https://models.dev) every week.
+
 ## v0.5.26 (2026-12-28)
 
 - We got "zero data retention requested" wrong. Say your code sets it for OpenRouter, Firecrawl or the Vercel AI Gateway. Then the report could say you asked OpenAI for it, or Groq, just because that was the first AI vendor in the file. I think that's the worst bug we've had so far. It's fixed. If you have an old report with that note, please run it again.

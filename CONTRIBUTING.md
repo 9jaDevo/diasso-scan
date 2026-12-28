@@ -31,7 +31,7 @@ The vendor table in [docs/vendors.md](docs/vendors.md) is generated from this li
 
 Every rule needs a test. Copy a case from `internal/scanner/regress5_test.go`: a few lines of fake source that call the vendor, and the tier you expect (`TierCalled` when product code builds a client or sends a request). Add a second case for a mention that must *not* count, if the vendor's name or host is easy to confuse. Use fake keys only.
 
-If the vendor's host is in `nonAIHostRe` in `scan.go` (search APIs are listed there so they are not reported as unknown AI endpoints), remove it from that list in the same change.
+If the vendor's host is in `nonAIHostRe` in `internal/scanner/names.go` (search APIs are listed there so they are not reported as unknown AI endpoints), remove it from that list in the same change.
 
 ## Build and test
 

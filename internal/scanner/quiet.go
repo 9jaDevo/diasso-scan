@@ -216,10 +216,10 @@ func sentryAuto(all []Finding) []Finding {
 var (
 	hideEnvRe = regexp.MustCompile(`(?:(?:environ|process\.env)(?:\.|\[["']|\.setdefault\(["'])|^\s*(?:-\s*)?(?:export\s+|ENV\s+(?:.*\s)?)?["']?)` +
 		`(?:((?:LANGSMITH|LANGCHAIN)_HIDE_|OPENINFERENCE_HIDE_)(IN|OUT)PUTS|TRACELOOP_TRACE_CONTENT)["']?\]?(\s*[:=,]\s*["']?)([Tt]rue|TRUE|[Ff]alse|FALSE|1)\b["']?(\s*(?:if\b|\?))?`)
-	posthogHideRe  = regexp.MustCompile(`\bprivacy_mode\s*=\s*True\b|\bprivacyMode\s*:\s*true\b`)
-	langfuseCtorRe = regexp.MustCompile(`\b(?:Langfuse|LangfuseSpanProcessor)\(`)
+	posthogHideRe  = hinted(`\bprivacy_mode\s*=\s*True\b|\bprivacyMode\s*:\s*true\b`)
+	langfuseCtorRe = hinted(`\b(?:Langfuse|LangfuseSpanProcessor)\(`)
 	maskArgRe      = regexp.MustCompile(`\bmask(?:_otel_spans)?\s*(?:[,}]|[=:]\s*([\w(]+))`)
-	maskCallRe     = regexp.MustCompile(`\b(?:(set_masking_function|setMaskingFunction)|hooks\.add_anonymizer)\(\s*([\w(]+)`)
+	maskCallRe     = hinted(`\b(?:(set_masking_function|setMaskingFunction)|hooks\.add_anonymizer)\(\s*([\w(]+)`)
 )
 
 // traceText: this line sets a tracing vendor's own option for leaving the
@@ -264,15 +264,15 @@ func traceText(kind, line string, lines []string, i int) (prov string, flags []s
 		return "", nil
 	}
 	set := func(v string) bool { return v != "None" && v != "null" && v != "undefined" }
-	if posthogHideRe.MatchString(line) && strings.Contains(strings.ToLower(strings.Join(lines, "\n")), "posthog") {
+	if posthogHideRe.MatchString(posthogHideRe.in(line, "")) && strings.Contains(strings.ToLower(strings.Join(lines, "\n")), "posthog") {
 		return "posthog-ai", both
 	}
-	if loc := langfuseCtorRe.FindStringIndex(line); loc != nil {
+	if loc := langfuseCtorRe.FindStringIndex(langfuseCtorRe.in(line, "")); loc != nil {
 		if m := maskArgRe.FindStringSubmatch(window(lines, i, loc[1]-1)); m != nil && set(m[1]) {
 			return "langfuse", []string{"trace-mask"}
 		}
 	}
-	if m := maskCallRe.FindStringSubmatch(line); m != nil && set(m[2]) {
+	if m := maskCallRe.FindStringSubmatch(maskCallRe.in(line, "")); m != nil && set(m[2]) {
 		if m[1] == "" {
 			return "opik", []string{"trace-mask"}
 		}
@@ -281,13 +281,13 @@ func traceText(kind, line string, lines []string, i int) (prov string, flags []s
 	return "", nil
 }
 
-var mipRe = regexp.MustCompile("(?i)\\bmip_?opt_?out\\b[\"'`]?\\]?\\s*(?::\\s*(?:bool|Optional\\[bool\\]|bool\\s*\\|\\s*None)\\s*=|[:=,])\\s*[\"'`]?(\\$\\{|[\\w.]+)")
+var mipRe = hinted("(?i)\\bmip_?opt_?out\\b[\"'`]?\\]?\\s*(?::\\s*(?:bool|Optional\\[bool\\]|bool\\s*\\|\\s*None)\\s*=|[:=,])\\s*[\"'`]?(\\$\\{|[\\w.]+)")
 
 // mipOptOut: this line sets Deepgram's per-request training opt-out. Only a
 // literal true is one; false and a type say nothing, and any other value comes
 // from somewhere else.
-func mipOptOut(line string) string {
-	m := mipRe.FindStringSubmatch(line)
+func mipOptOut(line, low string) string {
+	m := mipRe.FindStringSubmatch(mipRe.in(line, low))
 	if m == nil {
 		return ""
 	}
