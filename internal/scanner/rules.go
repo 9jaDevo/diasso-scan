@@ -37,9 +37,10 @@ type provider struct {
 // 30 = v0.5.24,
 // 31 = v0.5.25,
 // 32 = v0.5.26,
-// 33 = v0.5.27
+// 33 = v0.5.27,
+// 34 = v0.5.28
 // (inventories before v0.2.0 carry no version).
-const RulesVersion = 33
+const RulesVersion = 34
 
 // ponytail: a static table, not a plugin system. Adding a vendor = one entry
 // here (+ a model family below if it has proprietary model ids).
@@ -78,7 +79,7 @@ var providers = []provider{
 		Py:    []string{"vertexai", "google.cloud.aiplatform", "langchain_google_vertexai", "llama_index.llms.vertex", "mistralai_gcp", "mistralai.gcp"},
 		NPM:   []string{"@google-cloud/vertexai", "@google-cloud/aiplatform", "@langchain/google-vertexai", "@ai-sdk/google-vertex", "@google-cloud/agentplatform", "@mistralai/mistralai-gcp"},
 		Go:    []string{"cloud.google.com/go/vertexai", "cloud.google.com/go/aiplatform", "github.com/anthropics/anthropic-sdk-go/vertex"},
-		Env:   []string{"GOOGLE_GENAI_USE_VERTEXAI"},
+		Env:   []string{"GOOGLE_VERTEX_PROJECT", "GOOGLE_GENAI_USE_VERTEXAI"},
 		Hosts: []string{`(?:([a-z]+-[a-z]+\d+)-)?aiplatform\.googleapis\.com`, `aiplatform\.(?:x0tmpl|([a-z]+))\.rep\.googleapis\.com`}, // the second: multi-region endpoints (us, eu)
 		Calls: []string{`\bvertexai\s*=\s*True\b`, `\bvertexai\s*:\s*true\b`, `\bChatVertexAI\(`, `\b(?:Async)?AnthropicVertex\(`, `\bAnthropic::VertexClient\.new\b`, `\bcreateVertex\(`, `\bVertexAIConfig\(`, skConnector("VertexAI")}},
 	{ID: "bedrock", Name: "Amazon Bedrock", Kind: "llm",
@@ -150,13 +151,13 @@ var providers = []provider{
 		Py: []string{"voyageai", "langchain_voyageai"}, NPM: []string{"voyageai", "@ai-sdk/voyage", "voyage-ai-provider"}, Env: []string{"VOYAGE_API_KEY"}, Hosts: []string{`api\.voyageai\.com`}},
 	// OpenAI-compatible hosts: an OpenAI / Anthropic SDK pointed at one of these
 	// sends data to that vendor, not to OpenAI (see carrierCtorRe).
-	{ID: "moonshot", Name: "Moonshot AI (Kimi)", Kind: "llm", NPM: []string{"@ai-sdk/moonshotai"}, Env: []string{"MOONSHOT_API_KEY"}, Hosts: []string{`api\.moonshot\.(?:ai|cn)`}, Web: []string{`kimi\.moonshot\.cn`, `(?:www\.)?kimi\.com`}},
+	{ID: "moonshot", Name: "Moonshot AI (Kimi)", Kind: "llm", NPM: []string{"@ai-sdk/moonshotai"}, Env: []string{"KIMI_API_KEY", "MOONSHOT_API_KEY"}, Hosts: []string{`api\.moonshot\.(?:ai|cn)`}, Web: []string{`kimi\.moonshot\.cn`, `(?:www\.)?kimi\.com`}},
 	{ID: "dashscope", Name: "Alibaba Cloud Model Studio (DashScope / Qwen)", Kind: "llm",
 		Py: []string{"dashscope"}, NPM: []string{"@ai-sdk/alibaba"}, Env: []string{"DASHSCOPE_API_KEY"}, Hosts: []string{`(?:[a-z0-9-]+\.)?dashscope(?:-intl|-us)?\.aliyuncs\.com`, `[a-z0-9-]+\.([a-z]+-[a-z]+-\d)\.maas\.aliyuncs\.com`}, Calls: []string{`\bChatTongyi\(`}},
 	{ID: "minimax", Name: "MiniMax", Kind: "llm", NPM: []string{"@ai-sdk/minimax"}, Env: []string{"MINIMAX_API_KEY"}, Hosts: []string{`api\.minimaxi?\.(?:io|com|chat|cn)`}},
 	{ID: "nebius", Name: "Nebius AI Studio", Kind: "llm", Py: []string{"langchain_nebius", "llama_index.llms.nebius"}, Env: []string{"NEBIUS_API_KEY"}, Hosts: []string{`api\.(?:studio|tokenfactory)\.nebius\.(?:ai|com)`}},
 	{ID: "siliconflow", Name: "SiliconFlow", Kind: "llm", Env: []string{"SILICONFLOW_API_KEY"}, Hosts: []string{`api\.siliconflow\.(?:cn|com)`}},
-	{ID: "zhipu", Name: "Zhipu AI / Z.ai (GLM)", Kind: "llm", Pip: []string{"zai-sdk"}, Py: []string{"zhipuai", "zai"}, NPM: []string{"@ai-sdk/zai"}, Env: []string{"ZHIPUAI_API_KEY", "ZAI_API_KEY"}, Hosts: []string{`open\.bigmodel\.cn`, `api\.z\.ai`}, Web: []string{`chatglm\.cn`}},
+	{ID: "zhipu", Name: "Zhipu AI / Z.ai (GLM)", Kind: "llm", Pip: []string{"zai-sdk"}, Py: []string{"zhipuai", "zai"}, NPM: []string{"@ai-sdk/zai"}, Env: []string{"ZHIPU_API_KEY", "ZHIPUAI_API_KEY", "ZAI_API_KEY"}, Hosts: []string{`open\.bigmodel\.cn`, `api\.z\.ai`}, Web: []string{`chatglm\.cn`}},
 	{ID: "baichuan", Name: "Baichuan", Kind: "llm", Hosts: []string{`api\.baichuan-ai\.com`}},
 	{ID: "cerebras", Name: "Cerebras", Kind: "llm", Py: []string{"cerebras.cloud", "langchain_cerebras"}, NPM: []string{"@ai-sdk/cerebras", "@cerebras/cerebras_cloud_sdk"},
 		Env: []string{"CEREBRAS_API_KEY"}, Hosts: []string{`api\.cerebras\.ai`}, Calls: []string{`\bChatCerebras\(`}},
@@ -220,7 +221,7 @@ var providers = []provider{
 	{ID: "stepfun", Name: "StepFun", Kind: "llm", Env: []string{"STEPFUN_API_KEY"}, Hosts: []string{`api\.stepfun\.(?:ai|com)`}},
 	{ID: "yi", Name: "01.AI (Yi)", Kind: "llm", Hosts: []string{`api\.lingyiwanwu\.com`, `api\.01\.ai`}},
 	{ID: "ibm-watsonx", Name: "IBM watsonx.ai", Kind: "llm", Py: []string{"ibm_watsonx_ai", "langchain_ibm"}, NPM: []string{"@ibm-cloud/watsonx-ai", "@langchain/ibm"}, Go: []string{"github.com/IBM/watsonx-go"},
-		Env: []string{"WATSONX_APIKEY", "WATSONX_API_KEY"}, Hosts: []string{`([a-z]+-[a-z]+)\.ml\.cloud\.ibm\.com`}, Calls: []string{`\bChatWatsonx\(`, `\bWatsonx(?:LLM|Embeddings)\(`}},
+		Env: []string{"WATSONX_AI_APIKEY", "WATSONX_APIKEY", "WATSONX_API_KEY"}, Hosts: []string{`([a-z]+-[a-z]+)\.ml\.cloud\.ibm\.com`}, Calls: []string{`\bChatWatsonx\(`, `\bWatsonx(?:LLM|Embeddings)\(`}},
 	{ID: "google-code-assist", Name: "Google Gemini Code Assist API", Kind: "llm", Hosts: []string{`cloudcode-pa\.googleapis\.com`}},
 	{ID: "github-copilot", Name: "GitHub Copilot API", Kind: "llm", Hosts: []string{`api\.(?:individual\.|business\.|enterprise\.)?githubcopilot\.com`}},                                                                                                                                                         // + api.github.com/copilot_internal (pathVendor)
 	{ID: "cloudflare-ai", Name: "Cloudflare Workers AI / AI Gateway", Kind: "llm", NPM: []string{"workers-ai-provider"}, Hosts: []string{`gateway\.ai\.cloudflare\.com`}, Calls: []string{`\benv\.AI\.run\(`, `\bbinding:\s*env\.AI\b`, `\.(?:ai\.run|AI\.Run)\(.*?["']@cf/`, `\bmodel_name\s*=\s*["']@cf/`}},    // + api.cloudflare.com/.../ai/ (pathVendor)

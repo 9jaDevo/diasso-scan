@@ -4,6 +4,11 @@ All notable changes to Diasso Scan, called ai-inventory before v0.4.0. Versions 
 
 ## Unreleased
 
+## v0.5.28 (2026-12-28)
+
+- You can install it in Gemini CLI now: `gemini extensions install https://github.com/diasso-dev/diasso-scan`. It needs [uv](https://docs.astral.sh/uv/) on your machine.
+- We missed a few key names, so I added them. One is `KIMI_API_KEY`. Zhipu, watsonx and Vertex had one each too.
+
 ## v0.5.27 (2026-12-28)
 
 - Java and Kotlin apps that use the official Google Gen AI or Cohere client now show the vendor as called. A Gemini client set to Vertex AI shows as Vertex AI. This one is from @Nitjsefnie (#117).

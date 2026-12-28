@@ -43,3 +43,12 @@ func TestModelNameDoesNotOverrideAddress(t *testing.T) {
 		t.Errorf("Moonshot listed for a You.com call:\n%s", out)
 	}
 }
+
+// Key names that belong to one vendor. General cloud keys (AWS_REGION, GOOGLE_API_KEY) stay out on purpose.
+func TestVendorKeyNames(t *testing.T) {
+	for key, want := range map[string]string{"KIMI_API_KEY": "moonshot", "ZHIPU_API_KEY": "zhipu", "WATSONX_AI_APIKEY": "ibm-watsonx", "GOOGLE_VERTEX_PROJECT": "google-vertex", "AWS_REGION": "", "HF_TOKEN": ""} {
+		if envIndex[key] != want {
+			t.Errorf("%s: %q, want %q", key, envIndex[key], want)
+		}
+	}
+}

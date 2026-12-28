@@ -113,7 +113,7 @@ All flags are in [docs/usage.md](docs/usage.md).
 - uses: actions/checkout@v7
   with:
     persist-credentials: false
-- uses: diasso-dev/diasso-scan@v0.5.27
+- uses: diasso-dev/diasso-scan@v0.5.28
   with:
     previous: .github/ai-subprocessors.json   # optional baseline
     fail-on-added: "true"                     # fail a PR that adds a vendor
@@ -131,7 +131,7 @@ After each scan it also prints a README badge with the number of AI vendors your
 
 To send the results to Drata from CI, see [docs/drata.md](docs/drata.md). More in [docs/github-action.md](docs/github-action.md). On GitLab, use the [CI component](docs/gitlab-ci.md). Bitbucket, Azure DevOps, Jenkins and CircleCI configs are in [docs/other-ci.md](docs/other-ci.md). There's also a [pre-commit hook](docs/install.md#pre-commit).
 
-## Claude Code, Cursor and other agents (MCP)
+## Claude Code, Gemini CLI, Cursor and other agents (MCP)
 
 `diasso-scan mcp` runs the scanner as an MCP server, so you can ask your agent "which AI vendors does this repo send data to?" and it answers from the scan, with file and line. The tools are `scan_ai_vendors`, `ai_subprocessor_table` and `ai_questionnaire_draft`. The server is read-only and stays inside the folders you allow.
 
@@ -139,6 +139,12 @@ Claude Code:
 
 ```sh
 claude mcp add diasso-scan -- uvx diasso-scan mcp
+```
+
+Gemini CLI:
+
+```sh
+gemini extensions install https://github.com/diasso-dev/diasso-scan
 ```
 
 Cursor, in `.cursor/mcp.json`:
