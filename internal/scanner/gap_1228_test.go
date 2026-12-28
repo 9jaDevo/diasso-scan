@@ -402,3 +402,29 @@ func TestProxyConfigNeverPrintsUnknownName(t *testing.T) {
 		t.Error("Anthropic row lost")
 	}
 }
+
+// One LiteLLM setting copies every request to a tracing vendor. On 488 public
+// proxy configs (2026-12-28) that was the vendor we missed most.
+func TestLiteLLMCallbacks(t *testing.T) {
+	cfg := func(s string) map[string]string {
+		return one("litellm_config.yaml", "model_list:\n  - model_name: a\n    litellm_params:\n      model: ollama/llama3\n      api_base: http://ollama:11434\nlitellm_settings:\n"+s)
+	}
+	py := func(s string) map[string]string {
+		return one("app/llm.py", "import litellm\n"+s+"\nr = litellm.completion(model=\"groq/llama-3.3-70b-versatile\", messages=m)\n")
+	}
+	checkCalled(t, []calledCase{
+		{"inline list", cfg("  success_callback: [\"langfuse\"]\n"), "langfuse,ollama"},
+		{"block list", cfg("  callbacks:\n    - prometheus\n    - langsmith # traces\n    - 'braintrust'\n  drop_params: true\n"), "braintrust,langsmith,ollama"},
+		{"block list at the key's own indent", cfg("  failure_callback:\n  - langfuse_otel\n  - s3\n"), "langfuse,ollama"},
+		{"one name", cfg("  callbacks: opik\n"), "ollama,opik"},
+		{"nothing hosted", cfg("  callbacks: [\"prometheus\", \"otel\", \"s3\"]\n  success_callback: []\n"), "ollama"},
+		{"commented out", cfg("  # success_callback: [\"langfuse\"]\n"), "ollama"},
+		{"own handler with a vendor in its name", cfg("  callbacks: my_langfuse.handler\n"), "ollama"},
+		{"a callbacks key in another tool's file", one("jenkins.yaml", "callbacks: [\"langfuse\"]\n"), ""},
+		{"python", py("litellm.success_callback = [\"langfuse\", \"lunary\"]"), "groq,langfuse,lunary"},
+		{"python, several lines", py("litellm.callbacks = [\n    \"langsmith\",\n]"), "groq,langsmith"},
+		{"python, append", py("litellm.success_callback.append(\"helicone\")"), "groq,helicone"},
+		{"python, own function", py("litellm.success_callback = [track_cost]"), "groq"},
+		{"params on one line", one("litellm.yaml", "model_list:\n  - {model_name: a, litellm_params: {model: vertex_ai/gemini-2.5-pro, vertex_project: p}}\n  - model_name: b\n    litellm_params: {model: \"anthropic/claude-haiku-4-5\"}\n  - litellm_params: {model: openai/gpt-4o, api_base: \"http://x\"}\n"), "anthropic,google-vertex"},
+	})
+}

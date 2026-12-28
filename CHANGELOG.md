@@ -4,6 +4,12 @@ All notable changes to Diasso Scan, called ai-inventory before v0.4.0. Versions 
 
 ## Unreleased
 
+## v0.5.24 (2026-12-28)
+
+- If your LiteLLM config has `success_callback: ["langfuse"]`, LiteLLM sends a copy of each request to Langfuse. We missed that. Now Langfuse is on the list, and so are LangSmith, Datadog and the other tools it can log to. `litellm.success_callback = [...]` in Python is read too.
+- I ran it on 488 public proxy configs. The last version got the full list for 400 of them and this one gets 471. Some of the rest are just copies of the same LiteLLM test file.
+- You can also have `litellm_params: {model: ...}` on one line. We did not read that before, so those models were not on the list.
+
 ## v0.5.23 (2026-12-28)
 
 - The Docker image is public: `registry.gitlab.com/diasso-dev1/diasso-scan`, for amd64 and arm64.

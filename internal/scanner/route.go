@@ -308,16 +308,34 @@ func azureShared(urlPath string, lines []string, i int, hasOther, hasOpen func()
 var (
 	liteParamsRe = regexp.MustCompile(`^\s*(?:-\s+)?["']?litellm_params["']?:\s*(?:&\w+\s*)?$`)
 	liteModelRe  = regexp.MustCompile(`^\s*["']?model["']?:\s*["']?([^\s"']+)`)
+	liteFlowRe   = regexp.MustCompile(`["']?litellm_params["']?:\s*\{([^{}]*)\}?`)
 	liteBaseRe   = regexp.MustCompile(`^\s*["']?(?:api_base|base_url)["']?:\s*\S`)
 )
 
 // liteProxyModels: line -> model id, for the lines of a LiteLLM proxy config that
 // say where a request goes (model: under litellm_params:). An OpenAI-shaped id with its own
 // api_base is any compatible server, so that server's host is the evidence.
-// ponytail: block YAML only; a flow mapping (litellm_params: {model: x}) stays a mention.
+// litellm_params: {model: x, api_base: y} on one line counts too.
 func liteProxyModels(lines []string) map[int]string {
 	out := map[int]string{}
+	own := func(id string) bool { // with an api_base: any OpenAI-compatible server
+		pre, _, ok := strings.Cut(id, "/")
+		return !ok || strings.HasSuffix(pre, "openai")
+	}
 	for i, l := range lines {
+		if m := liteFlowRe.FindStringSubmatch(l); m != nil {
+			id, base := "", false
+			for _, kv := range strings.Split(m[1], ",") {
+				if mm := liteModelRe.FindStringSubmatch(kv); mm != nil && id == "" {
+					id = mm[1]
+				}
+				base = base || liteBaseRe.MatchString(kv)
+			}
+			if id != "" && !(base && own(id)) {
+				out[i] = id
+			}
+			continue
+		}
 		if !liteParamsRe.MatchString(l) {
 			continue
 		}
@@ -336,8 +354,73 @@ func liteProxyModels(lines []string) map[int]string {
 			}
 			base = base || liteBaseRe.MatchString(lines[j])
 		}
-		if pre, _, ok := strings.Cut(id, "/"); at >= 0 && !(base && (!ok || strings.HasSuffix(pre, "openai"))) {
+		if at >= 0 && !(base && own(id)) {
 			out[at] = id
+		}
+	}
+	return out
+}
+
+// liteCallback: LiteLLM's names for the tracing vendors it can copy each
+// request to (_custom_logger_compatible_callbacks_literal in its __init__.py).
+// Storage and metrics (s3, otel, prometheus) name no vendor.
+var liteCallback = map[string]string{
+	"langfuse": "langfuse", "langfuse_otel": "langfuse", "langsmith": "langsmith", "braintrust": "braintrust", "arize": "arize-phoenix",
+	"arize_phoenix": "arize-phoenix", "opik": "opik", "weave_otel": "wandb-weave", "agentops": "agentops", "lunary": "lunary", "helicone": "helicone",
+	"posthog": "posthog-ai", "sentry": "sentry-ai", "datadog": "datadog-llmobs", "datadog_llm_observability": "datadog-llmobs", "traceloop": "traceloop",
+}
+
+var (
+	liteCbYAMLRe = regexp.MustCompile(`^(\s*)["']?((?:success_|failure_)?callbacks?)["']?:\s*(.*)$`)
+	liteCbPyRe   = regexp.MustCompile(`\blitellm\.((?:success_|failure_)?callbacks?)(?:\s*\+?=\s*|\.(?:append|extend)\()(.*)$`)
+	liteCbItemRe = regexp.MustCompile(`^\s*-\s+["']?([\w.]+)["']?\s*$`)
+	liteCbNameRe = regexp.MustCompile(`["']([\w.]+)["']`)
+	liteCbBareRe = regexp.MustCompile(`[\w.]+`)
+)
+
+// liteCallbacks: the vendors a LiteLLM setting copies requests to
+// ("success_callback: langfuse").
+func liteCallbacks(lines []string, py bool) (out []Finding) {
+	hit := func(i int, key, name string) {
+		if id := liteCallback[name]; id != "" {
+			out = append(out, Finding{Line: i + 1, Kind: "vendor-call", Provider: id, Match: key + ": " + name})
+		}
+	}
+	for i := 0; i < len(lines); i++ {
+		if py {
+			m := liteCbPyRe.FindStringSubmatch(lines[i])
+			if m == nil {
+				continue
+			}
+			for j, t := i, m[2]; ; t = lines[j] { // up to the closing bracket, at most 20 lines
+				for _, n := range liteCbNameRe.FindAllStringSubmatch(t, -1) {
+					hit(j, m[1], n[1])
+				}
+				if j++; strings.ContainsAny(t, "])") || !strings.Contains(m[2], "[") || j >= len(lines) || j > i+20 {
+					break
+				}
+			}
+			continue
+		}
+		m := liteCbYAMLRe.FindStringSubmatch(lines[i])
+		if m == nil {
+			continue
+		}
+		if m[3] != "" {
+			for _, n := range liteCbBareRe.FindAllString(m[3], -1) {
+				hit(i, m[2], n)
+			}
+			continue
+		}
+		for j := i + 1; j < len(lines); j++ {
+			if strings.TrimSpace(lines[j]) == "" {
+				continue
+			}
+			it := liteCbItemRe.FindStringSubmatch(lines[j])
+			if it == nil || len(lines[j])-len(strings.TrimLeft(lines[j], " ")) < len(m[1]) {
+				break
+			}
+			hit(j, m[2], it[1])
 		}
 	}
 	return out

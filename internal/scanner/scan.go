@@ -1333,7 +1333,10 @@ func scanFile(ctx context.Context, rel, kind string, raw []string) (out []Findin
 			id := proxyModel[i]
 			// "anthropic/*" and ids of no known family: the prefix alone names the vendor
 			pre, rest, _ := strings.Cut(id, "/")
-			if _, ok := classifyModel(id); !ok && litePrefix[pre] != "" && (rest == "*" || modelCharset.MatchString(id) && !tokenish.MatchString(id) && !keyRe.MatchString(id)) {
+			if mf, ok := classifyModel(id); ok && strings.Contains(lines[i], "{") && !strings.Contains(lines[i], `"`+id) && !strings.Contains(lines[i], "'"+id) {
+				mf.File, mf.Line, mf.liteProxy = rel, i+1, true // {model: x, ...}: not a value the model rule below reads
+				add(&out, mf)
+			} else if !ok && litePrefix[pre] != "" && (rest == "*" || modelCharset.MatchString(id) && !tokenish.MatchString(id) && !keyRe.MatchString(id)) {
 				if rest != "*" && !looksRouted(rest) {
 					id = pre + "/..." // could be a pasted key: never printed
 				}
@@ -1347,6 +1350,14 @@ func scanFile(ctx context.Context, rel, kind string, raw []string) (out []Findin
 				continue
 			}
 			add(&out, Finding{File: rel, Line: k.line + 1, Kind: "config-key", Provider: k.id, Match: k.key})
+		}
+	}
+	if py := kind == "py"; py || kind == "config" {
+		if all := strings.Join(lines, "\n"); strings.Contains(all, "callback") && strings.Contains(all, "litellm") {
+			for _, c := range liteCallbacks(lines, py) {
+				c.File = rel
+				add(&out, c)
+			}
 		}
 	}
 	// Only the rules whose literals occur somewhere in the file are tried on
