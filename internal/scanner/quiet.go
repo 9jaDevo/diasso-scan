@@ -215,7 +215,7 @@ func sentryAuto(all []Finding) []Finding {
 
 var (
 	hideEnvRe = regexp.MustCompile(`(?:(?:environ|process\.env)(?:\.|\[["']|\.setdefault\(["'])|^\s*(?:-\s*)?(?:export\s+|ENV\s+(?:.*\s)?)?["']?)` +
-		`(?:((?:LANGSMITH|LANGCHAIN)_HIDE_|OPENINFERENCE_HIDE_)(IN|OUT)PUTS|TRACELOOP_TRACE_CONTENT)["']?\]?(\s*[:=,]\s*["']?)([Tt]rue|TRUE|[Ff]alse|FALSE|1)\b["']?(\s*(?:if\b|\?))?`)
+		`(?:((?:LANGSMITH|LANGCHAIN)_HIDE_|OPENINFERENCE_HIDE_)(IN|OUT)PUTS|TRACELOOP_TRACE_CONTENT)["']?\]?(\s*[:=,]\s*["']?)([Tt]rue|TRUE|[Ff]alse|FALSE|1|[Yy]es)\b["']?(\s*(?:if\b|\?))?`)
 	posthogHideRe  = hinted(`\bprivacy_mode\s*=\s*True\b|\bprivacyMode\s*:\s*true\b`)
 	langfuseCtorRe = hinted(`\b(?:Langfuse|LangfuseSpanProcessor)\(`)
 	maskArgRe      = regexp.MustCompile(`\bmask(?:_otel_spans)?\s*(?:[,}]|[=:]\s*([\w(]+))`)
@@ -225,7 +225,7 @@ var (
 // traceText: this line sets a tracing vendor's own option for leaving the
 // prompt text out. The values are the ones the SDKs took when run
 // (lab/tracing-test): LangSmith wants exactly "true", Phoenix takes any case,
-// and neither takes 1. ponytail: TRACELOOP_TRACE_CONTENT=0 works in Python and
+// and neither takes 1 or yes. ponytail: TRACELOOP_TRACE_CONTENT=0 works in Python and
 // not in JavaScript, so it says nothing here.
 func traceText(kind, line string, lines []string, i int) (prov string, flags []string) {
 	both := []string{"trace-inputs-hidden", "trace-outputs-hidden"}

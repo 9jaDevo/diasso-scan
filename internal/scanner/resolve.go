@@ -356,7 +356,7 @@ func (r *resolver) place(f *Finding) bool {
 	case "flag", "prompt-field":
 		if f.Provider == "" {
 			f.Provider = firstLLMIn(r.fileSet, f.File)
-		} else if f.tmpl || f.Dev || !r.repoAny[f.Provider] { // a vendor's own setting says how, never that the vendor is used; a test's says nothing
+		} else if f.tmpl && f.Match != "trace-hide-ignored" || f.Dev || !r.repoAny[f.Provider] { // a vendor's own setting says how, never that the vendor is used; a test's says nothing, a template's only that its spelling is wrong for everyone who copies it
 			return false
 		}
 	}

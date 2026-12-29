@@ -4,6 +4,10 @@ All notable changes to Diasso Scan, called ai-inventory before v0.4.0. Versions 
 
 ## Unreleased
 
+## v0.5.30 (2026-12-29)
+
+- `LANGSMITH_HIDE_INPUTS=True` gives you a warning in env files too now. I mean the ones you commit, like `.env.production`. LangSmith ignores that spelling, so your prompts still go out. We only read that one setting there and not your keys.
+
 ## v0.5.29 (2026-12-29)
 
 - Sarvam AI is found now, in Python, JavaScript or a plain request. @9jaDevo added it (#120).

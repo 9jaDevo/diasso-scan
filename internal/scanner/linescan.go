@@ -116,6 +116,15 @@ func (l *lineScan) envFile() {
 			l.add(l.f(sig.kind, "", shorten(strings.TrimSpace(m))))
 		}
 	}
+	l.traceText() // a hide setting's value is a fixed word (hideEnvRe), never a secret
+}
+
+// traceText: a tracing vendor's setting for leaving the prompt text out.
+func (l *lineScan) traceText() {
+	prov, flags := traceText(l.kind, l.line, l.lines, l.i)
+	for _, x := range flags {
+		l.add(l.f("flag", prov, x))
+	}
 }
 
 // envNames: env var names (never values).
@@ -210,11 +219,7 @@ func (l *lineScan) flags() {
 	if x := mipOptOut(l.line, l.low); x != "" {
 		l.add(l.f("flag", "deepgram", x))
 	}
-	if prov, flags := traceText(l.kind, l.line, l.lines, l.i); prov != "" {
-		for _, x := range flags {
-			l.add(l.f("flag", prov, x))
-		}
-	}
+	l.traceText()
 }
 
 // promptLogs: prompts written to traces or logs.

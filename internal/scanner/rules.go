@@ -39,9 +39,10 @@ type provider struct {
 // 32 = v0.5.26,
 // 33 = v0.5.27,
 // 34 = v0.5.28,
-// 35 = v0.5.29
+// 35 = v0.5.29,
+// 36 = v0.5.30
 // (inventories before v0.2.0 carry no version).
-const RulesVersion = 35
+const RulesVersion = 36
 
 // ponytail: a static table, not a plugin system. Adding a vendor = one entry
 // here (+ a model family below if it has proprietary model ids).
