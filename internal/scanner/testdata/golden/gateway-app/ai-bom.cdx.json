@@ -2,7 +2,7 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
-  "serialNumber": "urn:uuid:9d2ed86c-2b9f-5d8e-9ab9-403602d061ba",
+  "serialNumber": "urn:uuid:a74b1e3d-f9af-58f1-8a97-08d2e5951a35",
   "version": 1,
   "metadata": {
     "timestamp": "1970-01-01T00:00:00Z",
@@ -28,7 +28,7 @@
     "properties": [
       {
         "name": "diasso:rules-version",
-        "value": "37"
+        "value": "38"
       }
     ]
   },
@@ -36,13 +36,28 @@
     {
       "type": "machine-learning-model",
       "bom-ref": "model:vercel-ai-gateway/anthropic/claude-sonnet-4.5",
+      "supplier": {
+        "name": "Vercel AI Gateway"
+      },
       "name": "anthropic/claude-sonnet-4.5",
+      "version": "anthropic/claude-sonnet-4.5",
       "evidence": {
         "occurrences": [
           {
             "location": "lib/models.ts",
             "line": 4,
             "additionalContext": "model: anthropic/claude-sonnet-4.5"
+          }
+        ]
+      },
+      "modelCard": {
+        "modelParameters": {
+          "task": "chat / text generation"
+        },
+        "properties": [
+          {
+            "name": "diasso:model-card",
+            "value": "read from the code that calls the model; the vendor's own model card was not read"
           }
         ]
       },
@@ -60,13 +75,28 @@
     {
       "type": "machine-learning-model",
       "bom-ref": "model:vercel-ai-gateway/deepseek/deepseek-v3.1",
+      "supplier": {
+        "name": "Vercel AI Gateway"
+      },
       "name": "deepseek/deepseek-v3.1",
+      "version": "deepseek/deepseek-v3.1",
       "evidence": {
         "occurrences": [
           {
             "location": "lib/models.ts",
             "line": 3,
             "additionalContext": "model: deepseek/deepseek-v3.1"
+          }
+        ]
+      },
+      "modelCard": {
+        "modelParameters": {
+          "task": "chat / text generation"
+        },
+        "properties": [
+          {
+            "name": "diasso:model-card",
+            "value": "read from the code that calls the model; the vendor's own model card was not read"
           }
         ]
       },
@@ -84,13 +114,28 @@
     {
       "type": "machine-learning-model",
       "bom-ref": "model:vercel-ai-gateway/openai/gpt-oss-120b",
+      "supplier": {
+        "name": "Vercel AI Gateway"
+      },
       "name": "openai/gpt-oss-120b",
+      "version": "openai/gpt-oss-120b",
       "evidence": {
         "occurrences": [
           {
             "location": "lib/models.ts",
             "line": 2,
             "additionalContext": "model: openai/gpt-oss-120b"
+          }
+        ]
+      },
+      "modelCard": {
+        "modelParameters": {
+          "task": "chat / text generation"
+        },
+        "properties": [
+          {
+            "name": "diasso:model-card",
+            "value": "read from the code that calls the model; the vendor's own model card was not read"
           }
         ]
       },
@@ -108,7 +153,11 @@
     {
       "type": "machine-learning-model",
       "bom-ref": "model:vercel-ai-gateway/openai/gpt-oss-20b",
+      "supplier": {
+        "name": "Vercel AI Gateway"
+      },
       "name": "openai/gpt-oss-20b",
+      "version": "openai/gpt-oss-20b",
       "evidence": {
         "occurrences": [
           {
@@ -120,6 +169,17 @@
             "location": "app/api/route.ts",
             "line": 5,
             "additionalContext": "model: openai/gpt-oss-20b"
+          }
+        ]
+      },
+      "modelCard": {
+        "modelParameters": {
+          "task": "chat / text generation"
+        },
+        "properties": [
+          {
+            "name": "diasso:model-card",
+            "value": "read from the code that calls the model; the vendor's own model card was not read"
           }
         ]
       },

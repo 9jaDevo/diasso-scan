@@ -113,7 +113,7 @@ All flags are in [docs/usage.md](docs/usage.md).
 - uses: actions/checkout@v7
   with:
     persist-credentials: false
-- uses: diasso-dev/diasso-scan@v0.5.31
+- uses: diasso-dev/diasso-scan@v0.5.32
   with:
     previous: .github/ai-subprocessors.json   # optional baseline
     fail-on-added: "true"                     # fail a PR that adds a vendor
@@ -189,6 +189,8 @@ More detail and a short FAQ: [docs/how-it-works.md](docs/how-it-works.md).
 If the scan gets a row wrong or misses a vendor, please [tell us which row](https://github.com/diasso-dev/diasso-scan/issues/new?template=wrong-row.yml) with the repo and commit. That's the report we use most. A new vendor is one entry in [`internal/scanner/rules.go`](internal/scanner/rules.go) plus a test. Manifests it doesn't read yet are fair game too, e.g. conda `environment.yml` ([#29](https://github.com/diasso-dev/diasso-scan/issues/29)). See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Want a small first PR? The [good first issues](https://github.com/diasso-dev/diasso-scan/labels/good%20first%20issue) each have a snippet that reproduces the miss and name the entry to change.
+
+People who fixed something here so far: [@TurkishTM](https://github.com/TurkishTM), [@Anshieee](https://github.com/Anshieee), [@ds0008](https://github.com/ds0008), [@9jaDevo](https://github.com/9jaDevo), [@Nitjsefnie](https://github.com/Nitjsefnie), [@namanraii](https://github.com/namanraii), [@Yievu](https://github.com/Yievu), [@flaviomartil](https://github.com/flaviomartil), [@haseemajaz](https://github.com/haseemajaz), [@Kartikey22196](https://github.com/Kartikey22196), [@limeefun](https://github.com/limeefun), [@MeHalogen](https://github.com/MeHalogen), [@pradeep123935](https://github.com/pradeep123935), [@sarthakshetty94](https://github.com/sarthakshetty94) and [@wilsonccccc](https://github.com/wilsonccccc). Thank you. Your name goes here with your first merged PR.
 
 Do you run it at work? Add your team to [ADOPTERS.md](ADOPTERS.md). If this saved you some grepping, a star helps other people find it.
 

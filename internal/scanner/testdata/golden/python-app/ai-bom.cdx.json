@@ -2,7 +2,7 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
-  "serialNumber": "urn:uuid:4068574c-c039-5415-b82a-c5ff3f7237b2",
+  "serialNumber": "urn:uuid:3cd62664-8bfd-5eef-a23d-d5acc910ffe7",
   "version": 1,
   "metadata": {
     "timestamp": "1970-01-01T00:00:00Z",
@@ -28,7 +28,7 @@
     "properties": [
       {
         "name": "diasso:rules-version",
-        "value": "37"
+        "value": "38"
       }
     ]
   },
@@ -36,7 +36,11 @@
     {
       "type": "machine-learning-model",
       "bom-ref": "model:bedrock/eu.anthropic.claude-3-haiku-20240307-v1:0",
+      "supplier": {
+        "name": "Amazon Bedrock"
+      },
       "name": "eu.anthropic.claude-3-haiku-20240307-v1:0",
+      "version": "20240307",
       "evidence": {
         "occurrences": [
           {
@@ -48,6 +52,17 @@
             "location": "app/bedrock.py",
             "line": 11,
             "additionalContext": "model: eu.anthropic.claude-3-haiku-20240307-v1:0"
+          }
+        ]
+      },
+      "modelCard": {
+        "modelParameters": {
+          "task": "chat / text generation"
+        },
+        "properties": [
+          {
+            "name": "diasso:model-card",
+            "value": "read from the code that calls the model; the vendor's own model card was not read"
           }
         ]
       },
@@ -65,7 +80,11 @@
     {
       "type": "machine-learning-model",
       "bom-ref": "model:anthropic/claude-sonnet-4-5",
+      "supplier": {
+        "name": "Anthropic"
+      },
       "name": "claude-sonnet-4-5",
+      "version": "claude-sonnet-4-5",
       "evidence": {
         "occurrences": [
           {
@@ -77,6 +96,17 @@
             "location": "app/claude.py",
             "line": 8,
             "additionalContext": "model: claude-sonnet-4-5"
+          }
+        ]
+      },
+      "modelCard": {
+        "modelParameters": {
+          "task": "chat / text generation"
+        },
+        "properties": [
+          {
+            "name": "diasso:model-card",
+            "value": "read from the code that calls the model; the vendor's own model card was not read"
           }
         ]
       },
@@ -94,7 +124,11 @@
     {
       "type": "machine-learning-model",
       "bom-ref": "model:openai/gpt-4o-mini",
+      "supplier": {
+        "name": "OpenAI"
+      },
       "name": "gpt-4o-mini",
+      "version": "gpt-4o-mini",
       "evidence": {
         "occurrences": [
           {
@@ -106,6 +140,14 @@
             "location": "app/llm.py",
             "line": 16,
             "additionalContext": "model: gpt-4o-mini"
+          }
+        ]
+      },
+      "modelCard": {
+        "properties": [
+          {
+            "name": "diasso:model-card",
+            "value": "read from the code that calls the model; the vendor's own model card was not read"
           }
         ]
       },
@@ -123,7 +165,11 @@
     {
       "type": "machine-learning-model",
       "bom-ref": "model:openai/gpt-4o-mini-2024-07-18",
+      "supplier": {
+        "name": "OpenAI"
+      },
       "name": "gpt-4o-mini-2024-07-18",
+      "version": "2024-07-18",
       "evidence": {
         "occurrences": [
           {
@@ -135,6 +181,14 @@
             "location": "app/finetune.py",
             "line": 8,
             "additionalContext": "model: gpt-4o-mini-2024-07-18"
+          }
+        ]
+      },
+      "modelCard": {
+        "properties": [
+          {
+            "name": "diasso:model-card",
+            "value": "read from the code that calls the model; the vendor's own model card was not read"
           }
         ]
       },
@@ -152,7 +206,11 @@
     {
       "type": "machine-learning-model",
       "bom-ref": "model:openai/text-embedding-3-small",
+      "supplier": {
+        "name": "OpenAI"
+      },
       "name": "text-embedding-3-small",
+      "version": "text-embedding-3-small",
       "evidence": {
         "occurrences": [
           {
@@ -164,6 +222,14 @@
             "location": "app/rag.py",
             "line": 10,
             "additionalContext": "model: text-embedding-3-small"
+          }
+        ]
+      },
+      "modelCard": {
+        "properties": [
+          {
+            "name": "diasso:model-card",
+            "value": "read from the code that calls the model; the vendor's own model card was not read"
           }
         ]
       },

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -38,12 +39,21 @@ type (
 	cdxComp struct {
 		Type     string    `json:"type"`
 		Ref      string    `json:"bom-ref,omitempty"`
+		Supplier *cdxOrg   `json:"supplier,omitempty"`
 		Name     string    `json:"name"`
 		Version  string    `json:"version,omitempty"`
 		Purl     string    `json:"purl,omitempty"`
 		ExtRefs  []cdxExt  `json:"externalReferences,omitempty"`
 		Evidence *cdxEvid  `json:"evidence,omitempty"`
+		Card     *cdxCard  `json:"modelCard,omitempty"`
 		Props    []cdxProp `json:"properties,omitempty"`
+	}
+	cdxCard struct {
+		Params *cdxParams `json:"modelParameters,omitempty"`
+		Props  []cdxProp  `json:"properties,omitempty"`
+	}
+	cdxParams struct {
+		Task string `json:"task"`
 	}
 	cdxService struct {
 		Ref           string    `json:"bom-ref"`
@@ -118,6 +128,26 @@ func WriteCycloneDX(w io.Writer, inv *Inventory) error {
 	enc.SetIndent("", "  ")
 	enc.SetEscapeHTML(false)
 	return enc.Encode(bom)
+}
+
+// modelDate is the snapshot at the end of a model id: gpt-4o-2024-08-06, claude-haiku-4-5-20251001, mistral-large-latest.
+var modelDate = regexp.MustCompile(`-(20\d{6}|20\d\d-\d\d-\d\d|latest)(?:$|[-@:])`)
+
+// modelVersion: the snapshot in the id, or the whole id, which is all the code says about the version.
+func modelVersion(id string) string {
+	if m := modelDate.FindStringSubmatch(id); m != nil {
+		return m[1]
+	}
+	return id
+}
+
+// modelCard says where the entry comes from. The task is filled only when the code uses the vendor for one thing.
+func modelCard(p *Provider) *cdxCard {
+	c := &cdxCard{Props: []cdxProp{{"diasso:model-card", "read from the code that calls the model; the vendor's own model card was not read"}}}
+	if len(p.Purposes) == 1 && !strings.Contains(p.Purposes[0], "not determined") {
+		c.Params = &cdxParams{p.Purposes[0]}
+	}
+	return c
 }
 
 func cdxBuild(inv *Inventory) cdxBOM {
@@ -233,7 +263,7 @@ func cdxBuild(inv *Inventory) cdxBOM {
 		addProp(&props, "diasso:provider", p.ID)
 		addProp(&props, "diasso:tier", p.Tier)
 		for _, m := range p.Models {
-			c := cdxComp{Type: "machine-learning-model", Ref: "model:" + p.ID + "/" + m, Name: m, Props: props}
+			c := cdxComp{Type: "machine-learning-model", Ref: "model:" + p.ID + "/" + m, Supplier: &cdxOrg{p.Name}, Name: m, Version: modelVersion(m), Card: modelCard(&p), Props: props}
 			for _, f := range byProv[p.ID] {
 				if f.Model == m {
 					occ(&c, f)

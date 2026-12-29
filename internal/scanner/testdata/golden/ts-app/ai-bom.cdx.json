@@ -2,7 +2,7 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
-  "serialNumber": "urn:uuid:f1b0eb02-4c15-562d-9ce4-00596f472362",
+  "serialNumber": "urn:uuid:03466004-e220-5eba-ad35-5a9128ed17c3",
   "version": 1,
   "metadata": {
     "timestamp": "1970-01-01T00:00:00Z",
@@ -28,7 +28,7 @@
     "properties": [
       {
         "name": "diasso:rules-version",
-        "value": "37"
+        "value": "38"
       }
     ]
   },
@@ -36,7 +36,11 @@
     {
       "type": "machine-learning-model",
       "bom-ref": "model:google-gemini/gemini-2.5-flash",
+      "supplier": {
+        "name": "Google Gemini API"
+      },
       "name": "gemini-2.5-flash",
+      "version": "gemini-2.5-flash",
       "evidence": {
         "occurrences": [
           {
@@ -48,6 +52,17 @@
             "location": "src/gemini.ts",
             "line": 7,
             "additionalContext": "model: gemini-2.5-flash"
+          }
+        ]
+      },
+      "modelCard": {
+        "modelParameters": {
+          "task": "chat / text generation"
+        },
+        "properties": [
+          {
+            "name": "diasso:model-card",
+            "value": "read from the code that calls the model; the vendor's own model card was not read"
           }
         ]
       },
@@ -65,7 +80,11 @@
     {
       "type": "machine-learning-model",
       "bom-ref": "model:openai/gpt-4o",
+      "supplier": {
+        "name": "OpenAI"
+      },
       "name": "gpt-4o",
+      "version": "gpt-4o",
       "evidence": {
         "occurrences": [
           {
@@ -77,6 +96,17 @@
             "location": "src/chat.ts",
             "line": 8,
             "additionalContext": "model: gpt-4o"
+          }
+        ]
+      },
+      "modelCard": {
+        "modelParameters": {
+          "task": "chat / text generation"
+        },
+        "properties": [
+          {
+            "name": "diasso:model-card",
+            "value": "read from the code that calls the model; the vendor's own model card was not read"
           }
         ]
       },
@@ -94,7 +124,11 @@
     {
       "type": "machine-learning-model",
       "bom-ref": "model:openrouter/meta-llama/llama-3.1-70b-instruct",
+      "supplier": {
+        "name": "OpenRouter"
+      },
       "name": "meta-llama/llama-3.1-70b-instruct",
+      "version": "meta-llama/llama-3.1-70b-instruct",
       "evidence": {
         "occurrences": [
           {
@@ -106,6 +140,17 @@
             "location": "src/router.ts",
             "line": 10,
             "additionalContext": "model: meta-llama/llama-3.1-70b-instruct"
+          }
+        ]
+      },
+      "modelCard": {
+        "modelParameters": {
+          "task": "chat / text generation"
+        },
+        "properties": [
+          {
+            "name": "diasso:model-card",
+            "value": "read from the code that calls the model; the vendor's own model card was not read"
           }
         ]
       },

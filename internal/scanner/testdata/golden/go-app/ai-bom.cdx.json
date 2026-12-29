@@ -2,7 +2,7 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
-  "serialNumber": "urn:uuid:cea03ed8-5385-59ce-8a12-1f18db6fb454",
+  "serialNumber": "urn:uuid:17f61d12-c483-5920-b08e-20a3ea5bbd22",
   "version": 1,
   "metadata": {
     "timestamp": "1970-01-01T00:00:00Z",
@@ -28,7 +28,7 @@
     "properties": [
       {
         "name": "diasso:rules-version",
-        "value": "37"
+        "value": "38"
       }
     ]
   },
@@ -36,13 +36,25 @@
     {
       "type": "machine-learning-model",
       "bom-ref": "model:azure-openai/gpt-4o",
+      "supplier": {
+        "name": "Azure OpenAI / Azure AI Foundry"
+      },
       "name": "gpt-4o",
+      "version": "gpt-4o",
       "evidence": {
         "occurrences": [
           {
             "location": "azure.go",
             "line": 5,
             "additionalContext": "model: gpt-4o"
+          }
+        ]
+      },
+      "modelCard": {
+        "properties": [
+          {
+            "name": "diasso:model-card",
+            "value": "read from the code that calls the model; the vendor's own model card was not read"
           }
         ]
       },
@@ -60,13 +72,25 @@
     {
       "type": "machine-learning-model",
       "bom-ref": "model:google-vertex/gemini-2.0-flash",
+      "supplier": {
+        "name": "Google Vertex AI"
+      },
       "name": "gemini-2.0-flash",
+      "version": "gemini-2.0-flash",
       "evidence": {
         "occurrences": [
           {
             "location": "vertex.go",
             "line": 8,
             "additionalContext": "model: gemini-2.0-flash"
+          }
+        ]
+      },
+      "modelCard": {
+        "properties": [
+          {
+            "name": "diasso:model-card",
+            "value": "read from the code that calls the model; the vendor's own model card was not read"
           }
         ]
       },
@@ -84,7 +108,11 @@
     {
       "type": "machine-learning-model",
       "bom-ref": "model:openai/gpt-4.1",
+      "supplier": {
+        "name": "OpenAI"
+      },
       "name": "gpt-4.1",
+      "version": "gpt-4.1",
       "evidence": {
         "occurrences": [
           {
@@ -96,6 +124,17 @@
             "location": "main.go",
             "line": 13,
             "additionalContext": "model: gpt-4.1"
+          }
+        ]
+      },
+      "modelCard": {
+        "modelParameters": {
+          "task": "chat / text generation"
+        },
+        "properties": [
+          {
+            "name": "diasso:model-card",
+            "value": "read from the code that calls the model; the vendor's own model card was not read"
           }
         ]
       },
@@ -113,13 +152,25 @@
     {
       "type": "machine-learning-model",
       "bom-ref": "model:anthropic/claude-3-5-haiku-latest",
+      "supplier": {
+        "name": "Anthropic"
+      },
       "name": "claude-3-5-haiku-latest",
+      "version": "latest",
       "evidence": {
         "occurrences": [
           {
             "location": "config.yaml",
             "line": 2,
             "additionalContext": "model: claude-3-5-haiku-latest"
+          }
+        ]
+      },
+      "modelCard": {
+        "properties": [
+          {
+            "name": "diasso:model-card",
+            "value": "read from the code that calls the model; the vendor's own model card was not read"
           }
         ]
       },

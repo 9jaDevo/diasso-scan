@@ -4,6 +4,10 @@ All notable changes to Diasso Scan, called ai-inventory before v0.4.0. Versions 
 
 ## Unreleased
 
+## v0.5.32 (2026-12-29)
+
+- sbomify has a checker for AI-BOM files, and ours was missing a few things it needs. So I fixed that. In `--cyclonedx` every model now says who makes it and which version it is, and it has a model card. It passes there now.
+
 ## v0.5.31 (2026-12-29)
 
 - Does your code call Claude Opus 5.6? The report now tells you that Anthropic keeps prompts for that model for about 30 days by default. It's the same for Fable 5 and Mythos 5. You need an approval to get zero data retention on them. If a PR moves you to one of these, the PR comment says so too.

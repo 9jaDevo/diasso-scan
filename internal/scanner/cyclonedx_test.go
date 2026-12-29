@@ -175,3 +175,24 @@ func validate(root, s map[string]any, v any, at string) (errs []string) {
 }
 
 func is[T any](v any) bool { _, ok := v.(T); return ok }
+
+// Importers refuse a model without supplier, version and model card (sbomify's AIBOM validator does).
+func TestCycloneDXModelFields(t *testing.T) {
+	for id, want := range map[string]string{"gpt-4o-2024-08-06": "2024-08-06", "claude-haiku-4-5-20251001": "20251001", "anthropic.claude-haiku-4-5-20251001-v1:0": "20251001", "mistral-large-latest": "latest", "claude-opus-5-6": "claude-opus-5-6"} {
+		if got := modelVersion(id); got != want {
+			t.Errorf("modelVersion(%q) = %q, want %q", id, got, want)
+		}
+	}
+	inv := &Inventory{Providers: []Provider{
+		{ID: "openai", Name: "OpenAI", Tier: TierCalled, Purposes: []string{"embeddings"}, Models: []string{"text-embedding-3-small"}},
+		{ID: "anthropic", Name: "Anthropic", Tier: TierMentioned, Purposes: []string{"LLM API (purpose not determined from code)"}, Models: []string{"claude-opus-5-6"}},
+	}}
+	for _, c := range cdxBuild(inv).Components {
+		if c.Supplier == nil || c.Supplier.Name == "" || c.Version == "" || c.Card == nil {
+			t.Fatalf("%s: supplier %v, version %q, model card %v", c.Name, c.Supplier, c.Version, c.Card)
+		}
+		if known := c.Card.Params != nil; known != (c.Supplier.Name == "OpenAI") {
+			t.Errorf("%s: task filled = %v", c.Name, known)
+		}
+	}
+}
