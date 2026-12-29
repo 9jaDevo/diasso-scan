@@ -177,6 +177,11 @@ func runScanner(args []string, stdout io.Writer) error {
 	}
 	fmt.Fprintf(stdout, "%s, %d more to confirm, %s (see AI-SUBPROCESSORS.md), %s scanned%s -> %s\n",
 		plural(subs, "AI subprocessor"), check, plural(byok, "customer-key provider"), plural(inv.FilesScanned, "file"), skipped, *out)
+	for _, p := range inv.Providers {
+		for _, s := range p.Shutdowns { // stderr: the Action parses stdout
+			fmt.Fprintf(os.Stderr, "diasso-scan: note: %s\n", s.Text)
+		}
+	}
 	starHint(os.Stderr, subs)
 	if inv.SizeLimited > 0 {
 		fmt.Fprintf(os.Stderr, "diasso-scan: warning: %d file(s) over the size limits were skipped or cut short, so AI use in them may be missing: %s (see truncated in ai-subprocessors.json)\n", inv.SizeLimited, strings.ReplaceAll(strings.Join(scanner.SizeSkipped(inv, 3), ", "), "`", ""))
@@ -223,7 +228,7 @@ var releaseVersion string
 // the checklist in scripts/build_scanner_export.sh). pre-commit builds the
 // hook from a tagless shallow clone, so Go stamps a pseudo-version
 // (v0.0.0-20261223075945-1b2c34060b76); the header shows this instead.
-const lastRelease = "v0.5.33"
+const lastRelease = "v0.5.34"
 
 // pseudoRe: a Go pseudo-version (vX.Y.Z-[pre.]yyyymmddhhmmss-<12 hex>).
 var pseudoRe = regexp.MustCompile(`^v\d+\.\d+\.\d+-(?:[\w.]+\.)?(?:0\.)?\d{14}-[0-9a-f]{12}(?:\+dirty)?$`)

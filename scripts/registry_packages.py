@@ -9,16 +9,16 @@ WHEEL = {  # Go binaries are static on Linux, so one wheel serves glibc and musl
     "linux_arm64": "manylinux2014_aarch64.manylinux_2_17_aarch64.musllinux_1_1_aarch64",
     "darwin_amd64": "macosx_12_0_x86_64", "darwin_arm64": "macosx_12_0_arm64",
     "windows_amd64": "win_amd64", "windows_arm64": "win_arm64"}
-SUMMARY = "Lists the AI vendors and models a codebase calls, with the file and line for each."
+SUMMARY = "Lists the AI vendors and models a codebase uses, with the file and line for each."
 README = """# Diasso Scan
 
-Lists the AI vendors and models a codebase calls, with the file and line for each.
+Lists the AI vendors and models a codebase uses, with the file and line for each.
 
 ```sh
 {run} path/to/repo
 ```
 
-It covers LLM APIs like OpenAI and Anthropic, plus vector stores and tracing tools. From the same scan it writes an AI subprocessor list and draft answers to AI security questionnaire rows. It reads files only. It doesn't run your code or call any vendor.
+Use it to see which AI vendors and models are in a repo, where the code calls them, and which of them get prompts or user data. It covers LLM APIs like OpenAI and Anthropic, plus vector stores and tracing tools. With `--cyclonedx` it also writes a CycloneDX 1.6 AI-BOM. From the same scan it writes an AI subprocessor list and draft answers to AI security questionnaire rows. It reads files only. It doesn't run your code or call any vendor.
 
 This package holds the same binaries as the [GitHub release](https://github.com/diasso-dev/diasso-scan/releases). There is no install script.
 
@@ -69,7 +69,7 @@ def wheel(version, plat, binary, legal, out):
     info, exe = f"diasso_scan-{version}.dist-info", "diasso-scan" + (".exe" if plat.startswith("windows") else "")
     tags = "".join(f"Tag: py3-none-{t}\n" for t in WHEEL[plat].split("."))
     meta = (f"Metadata-Version: 2.4\nName: diasso-scan\nVersion: {version}\nSummary: {SUMMARY}\nAuthor: Diasso\n"
-            "License-Expression: MIT\nLicense-File: LICENSE\nLicense-File: NOTICE\nRequires-Python: >=3.8\nKeywords: ai,subprocessors,sbom,ai-bom,security,compliance\n"
+            "License-Expression: MIT\nLicense-File: LICENSE\nLicense-File: NOTICE\nRequires-Python: >=3.8\nKeywords: ai,llm,ai-vendors,llm-models,inventory,ai-bom,sbom,static-analysis,subprocessors,security,compliance\n"
             "Project-URL: Homepage, https://diasso.dev\nProject-URL: Source, https://github.com/diasso-dev/diasso-scan\n"
             f"Description-Content-Type: text/markdown\n\n{README.format(run='uvx diasso-scan')}")
     files = [(f"diasso_scan-{version}.data/scripts/{exe}", binary, 0o755), *((f"{info}/licenses/{n}", d, 0o644) for n, d in legal.items()),

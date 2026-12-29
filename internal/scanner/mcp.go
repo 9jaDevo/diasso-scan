@@ -32,11 +32,7 @@ var mcpVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05
 // mcpMaxText caps one tool answer (Claude Code warns above ~25k tokens).
 const mcpMaxText = 80_000
 
-const mcpInstructions = "diasso-scan reads a code repository and lists the AI / LLM vendors it sends data to " +
-	"(OpenAI, Anthropic, Amazon Bedrock, Google Gemini / Vertex AI, Azure OpenAI, Mistral, Cohere, vector databases, LLM tracing tools and more), " +
-	"with models, flags and file:line evidence. Call it instead of grepping when the user asks which AI vendors, models or subprocessors a repo uses, " +
-	"where prompts or customer data go, or to fill the AI section of a security questionnaire, DPA or trust page. " +
-	"It reads files only. Present results as a draft: the code shows what the app sends, not contract terms or account settings."
+const mcpInstructions = "Diasso Scan reads a code repository on this machine and lists the AI vendors and models it uses, with the file and line for each. It covers LLM APIs (OpenAI, Anthropic, Amazon Bedrock, Google Gemini, Vertex AI, Azure OpenAI, Mistral, Cohere and others), embeddings, speech, vector databases, web search APIs, LLM tracing and agent sandboxes. Use it for questions such as which AI vendors and models a repo uses, where the code calls an LLM, which model ids are in it, and which outside AI services get prompts or user data. It also shows the shutdown date for models whose vendor has published one. It can draft an AI subprocessor list and answers to the AI section of a security questionnaire, and return a CycloneDX 1.6 AI-BOM. The command line version (uvx diasso-scan) can also fail a CI job when a change adds an AI vendor (--diff with --fail-on-added). The scan reads files only. It shows what the code sends. It can't show contract terms or account settings, so treat the results as a draft. What each vendor keeps from API calls is at https://diasso.dev/providers/, with links to the vendor's own pages."
 
 type mcpTool struct {
 	name, desc string
@@ -44,19 +40,14 @@ type mcpTool struct {
 }
 
 var mcpTools = []mcpTool{
-	{"scan_ai_vendors", "List the AI / LLM vendors a code repository sends data to (LLM APIs, embeddings, vector databases, LLM tracing, agent sandboxes), " +
-		"with the models, regions, retention flags and file:line evidence for each. Use it when asked which AI providers or models a repo uses, " +
-		"where prompts or user data go, whether a new AI vendor was added, or before answering any AI question in a security review. " +
-		"Returns the scanner's JSON (schema diasso.ai-inventory/v1): providers[] with tier called-in-code (a subprocessor) or mentioned / unlisted-endpoint / customer-key (confirm by hand), and findings[] with file and line. Reads files only, never runs code.",
+	{"scan_ai_vendors", "Lists the AI vendors and models a code repository uses, with the file and line for each. Covers LLM APIs, embeddings, speech, vector databases, web search APIs, LLM tracing and agent sandboxes. Use it for questions such as 'which AI vendors and models does this repo use', 'where do we call an LLM', 'which model ids are in the code', 'is any model we use about to be shut down', 'do we use OpenAI anywhere' and 'where do our prompts go'. Returns JSON (schema diasso.ai-inventory/v1). providers[] has the models, regions, data sent, and retention or training settings found in the code. Its tier is called-in-code, or one to confirm by hand: mentioned, unlisted-endpoint or customer-key. model_shutdowns has the date and the vendor's page for a model that is about to stop, or already has. findings[] has the file and line. Reads files only and never runs the code.",
 		func(inv *Inventory) (string, error) { return mcpJSON(inv) }},
-	{"ai_subprocessor_table", "Draft the AI subprocessor list for a DPA, trust center page, vendor list or security questionnaire: a markdown table of each AI vendor the code calls " +
-		"(purpose, data sent as far as variable names show, models, region, retention / training flags, evidence count), the vendors to confirm by hand, " +
-		"possible prompt logging, and file:line evidence per vendor. Use it for 'list our AI subprocessors', 'which third parties get our data for AI features' or the AI rows of a subprocessor page. Reads files only.",
+	{"ai_subprocessor_table", "Drafts an AI subprocessor list from the code, as a markdown table: each AI vendor the code calls, its purpose, the data sent as far as variable names show, models, region, and retention or training settings in the code. Lists the vendors to confirm by hand, possible prompt logging, and the file and line behind each row. Use it for questions such as 'list our AI subprocessors' and 'which third parties get our data for AI features', or for the AI rows of a DPA, trust page or vendor list. Reads files only.",
 		func(inv *Inventory) (string, error) { return mcpText(inv, WritePage) }},
-	{"ai_questionnaire_draft", "Draft answers to the AI section of a security questionnaire (SIG, CAIQ, HECVAT, a customer's own) from the code: which AI vendors and models are used, " +
-		"what data is sent, retention and training flags, regions, prompt logging, each answer with its evidence and the points the code cannot show. " +
-		"Use it when asked to fill or review AI / LLM questions in a questionnaire or vendor assessment. Reads files only.",
+	{"ai_questionnaire_draft", "Drafts answers to 31 common AI questions in security questionnaires (SIG, CAIQ, HECVAT or a customer's own) from the code: which AI vendors and models are used, what data is sent, retention and training settings, regions and prompt logging. Each answer has its evidence and says what the code can't show. Use it to fill in or check the AI section of a questionnaire or vendor assessment. Reads files only.",
 		func(inv *Inventory) (string, error) { return mcpText(inv, WriteQuestionnaire) }},
+	{"ai_bom", "Returns an AI bill of materials for the repository as CycloneDX 1.6 JSON: the AI vendors the code uses as services, each model id as a machine-learning-model component, and the AI packages, with the file and line for each. Use it for questions such as 'make an AI-BOM' and 'which models are in this repo, in SBOM format'. Reads files only and writes nothing to disk.",
+		func(inv *Inventory) (string, error) { return mcpBOM(inv) }},
 }
 
 type mcpMsg struct {
@@ -389,6 +380,18 @@ func mcpText(inv *Inventory, write func(io.Writer, *Inventory) error) (string, e
 			"\n(Cut here to fit the agent's context. Run `diasso-scan " + inv.Repo + "` in a shell for the full report files.)\n"
 	}
 	return s, nil
+}
+
+// mcpBOM is the CycloneDX file. Half a JSON document is no use to anyone, so a BOM that doesn't fit is an error that names the command.
+func mcpBOM(inv *Inventory) (string, error) {
+	var b strings.Builder
+	if err := WriteCycloneDX(&b, inv); err != nil {
+		return "", err
+	}
+	if b.Len() > mcpMaxText {
+		return "", fmt.Errorf("the AI-BOM for %s is too long for one answer (%d characters); run `diasso-scan PATH --cyclonedx` in a shell, it writes %s", inv.Repo, b.Len(), CycloneDXName)
+	}
+	return b.String(), nil
 }
 
 // mcpJSON is the ai-subprocessors.json text; on a big repo it keeps the

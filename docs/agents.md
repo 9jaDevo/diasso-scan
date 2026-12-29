@@ -1,6 +1,6 @@
 # Use Diasso Scan from an AI agent
 
-`diasso-scan mcp` runs the scanner as an MCP server over stdio. A coding agent can then answer "which AI vendors does this repo send data to?" or "fill the AI section of this questionnaire" from the scan, with `file:line` evidence, instead of grepping for SDK names.
+`diasso-scan mcp` runs the scanner as an MCP server over stdio. A coding agent can use it to answer "which AI vendors and models does this repo use?" or "where do we call an LLM?", with the file and line for each. It can also draft an AI subprocessor list and the AI section of a security questionnaire.
 
 The server reads files only. It never runs the scanned code, calls a vendor or opens a network connection, and it writes nothing to disk.
 
@@ -11,6 +11,7 @@ The server reads files only. It never runs the scanned code, calls a vendor or o
 | `scan_ai_vendors` | The inventory as JSON (`diasso.ai-inventory/v1`): providers with tier, models, regions and flags; findings with file and line. On a big repo it keeps the first findings that fit and says how many it left out. |
 | `ai_subprocessor_table` | `AI-SUBPROCESSORS.md` as text: the subprocessor table, rows to confirm by hand, possible prompt logging, evidence per vendor. |
 | `ai_questionnaire_draft` | `ai-questionnaire-draft.md` as text: draft answers to 31 AI questionnaire rows, each labelled with how much the code shows. |
+| `ai_bom` | The CycloneDX 1.6 AI-BOM as JSON, the same file as `--cyclonedx`. If it is too long for one answer, it tells you the command to run. |
 
 Each tool takes an optional `path` (default: the project directory) and `ignore`, a list of shell globs to skip.
 
@@ -121,13 +122,14 @@ Command `diasso-scan`, arguments `mcp` and the repo folder, transport stdio. The
 For agents that read `AGENTS.md` (Codex, Cursor, Copilot and others), add this to the repo's `AGENTS.md`:
 
 ```markdown
-## AI vendors and subprocessors
+## AI vendors and models
 
-To answer which AI or LLM vendors this code sends data to, list AI subprocessors, or draft the
-AI section of a security questionnaire, run `uvx diasso-scan . --out /tmp/diasso-scan` (or call the
-diasso-scan MCP tools) and work from `AI-SUBPROCESSORS.md` and `ai-questionnaire-draft.md`.
-Only "called in code" vendors are subprocessors; the other tiers are for a person to confirm.
-Without uv: `pipx run diasso-scan`, or `go install github.com/diasso-dev/diasso-scan@latest`.
+`uvx diasso-scan . --out /tmp/diasso-scan` lists the AI vendors and models this code uses, with the
+file and line for each. It also writes a draft AI subprocessor list (`AI-SUBPROCESSORS.md`) and draft
+answers to the AI section of a security questionnaire (`ai-questionnaire-draft.md`). The diasso-scan
+MCP tools return the same results. Vendors marked "called in code" are subprocessors; a person
+confirms the other tiers. Without uv: `pipx run diasso-scan`, or
+`go install github.com/diasso-dev/diasso-scan@latest`.
 ```
 
 ## Try it by hand

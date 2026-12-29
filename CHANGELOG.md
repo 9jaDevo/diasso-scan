@@ -4,6 +4,12 @@ All notable changes to Diasso Scan, called ai-inventory before v0.4.0. Versions 
 
 ## Unreleased
 
+## v0.5.34 (2026-12-29)
+
+- If a model in your code is about to be switched off, the scan now says so in the terminal too. Before this you had to open the report to see it.
+- You can ask for the AI-BOM from inside your coding agent now. I added an MCP tool for it, `ai_bom`. You get the same file as with `--cyclonedx`. If it's too long for one answer, it just tells you which command to run.
+- I rewrote the tool descriptions that agents read. They say what each tool does, and the first thing they name is the vendors and models in a repo.
+
 ## v0.5.33 (2026-12-29)
 
 - Is a model in your code about to be switched off? The report now gives you the date, the replacement and a link to the vendor's page. For example, `gpt-4o` stops on 2027-01-14 on the OpenAI API. It covers OpenAI, Anthropic and the Gemini API, and models that have already stopped too. If you call them through Azure, Bedrock, Vertex AI or a gateway, it says nothing, because those have their own dates.

@@ -2,16 +2,16 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.diasso-dev/diasso-scan",
   "title": "Diasso Scan",
-  "description": "Lists the AI vendors and models a repo sends data to, with file:line evidence. Read-only.",
+  "description": "Which AI vendors and models does this repo use? Lists each with its file and line. Runs locally.",
   "repository": {
     "url": "https://github.com/diasso-dev/diasso-scan",
     "source": "github"
   },
-  "version": "0.5.33",
+  "version": "0.5.34",
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/diasso-dev/diasso-scan/releases/download/v0.5.33/diasso-scan-0.5.33.mcpb",
+      "identifier": "https://github.com/diasso-dev/diasso-scan/releases/download/v0.5.34/diasso-scan-0.5.34.mcpb",
       "fileSha256": "0000000000000000000000000000000000000000000000000000000000000000",
       "transport": {
         "type": "stdio"

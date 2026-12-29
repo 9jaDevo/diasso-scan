@@ -9,7 +9,7 @@
 
 # Diasso Scan
 
-Lists the AI vendors and models a codebase calls, with the file and line for each.
+Which AI vendors and models does this repo use? Diasso Scan lists each one with its file and line, and tells you if a model is about to stop.
 
 [![CI](https://github.com/diasso-dev/diasso-scan/actions/workflows/ci.yml/badge.svg)](https://github.com/diasso-dev/diasso-scan/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/diasso-dev/diasso-scan)](https://github.com/diasso-dev/diasso-scan/releases)
@@ -39,7 +39,9 @@ Each count comes with the lines behind it. A few of the 14 OpenAI lines from `di
 
 notes-ai-demo is a small app we keep public for this. Output is from v0.5.5. Unedited reports for three bigger public repos are in [`examples/`](examples/).
 
-It covers LLM APIs like OpenAI and Anthropic, plus vector stores and tracing tools ([full list](docs/vendors.md)). From the same scan it writes an AI subprocessor list and draft answers to 31 AI questionnaire rows. That's what a customer's security review ends up asking for.
+Run it to see which AI vendors and models are in a codebase, where the code calls them, and which ones get prompts or user data. It covers LLM APIs like OpenAI and Anthropic, plus vector stores and tracing tools ([full list](docs/vendors.md)). What each vendor keeps by default is on our [provider pages](https://diasso.dev/providers/), with links to the vendor's own terms.
+
+From the same scan it writes an AI subprocessor list and draft answers to 31 AI questionnaire rows. That's what a customer's security review ends up asking for.
 
 It only reads files. It doesn't run your code or call any vendor, so nothing leaves your machine unless you run `diasso-scan push drata`, which sends the report to the Drata URL you set. To try it without installing, paste a public GitHub repo at [diasso.dev/scan](https://diasso.dev/scan/); it runs the same scanner.
 
@@ -113,7 +115,7 @@ All flags are in [docs/usage.md](docs/usage.md).
 - uses: actions/checkout@v7
   with:
     persist-credentials: false
-- uses: diasso-dev/diasso-scan@v0.5.33
+- uses: diasso-dev/diasso-scan@v0.5.34
   with:
     previous: .github/ai-subprocessors.json   # optional baseline
     fail-on-added: "true"                     # fail a PR that adds a vendor

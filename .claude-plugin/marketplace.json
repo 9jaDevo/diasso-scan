@@ -1,6 +1,6 @@
 {
   "name": "diasso",
-  "description": "Diasso Scan: AI vendor inventory from source code",
+  "description": "Diasso Scan: the AI vendors and models a codebase uses",
   "owner": {
     "name": "Diasso",
     "url": "https://diasso.dev"
@@ -9,12 +9,20 @@
     {
       "name": "diasso-scan",
       "source": "./",
-      "description": "Lists the AI vendors and models a repo calls, with the file and line for each. Also drafts an AI subprocessor table and AI questionnaire answers. Needs the diasso-scan binary on PATH.",
+      "description": "Lists the AI vendors and models a repo uses, with the file and line for each. Also drafts an AI subprocessor list and answers to the AI section of a security questionnaire. Needs the diasso-scan binary on PATH.",
       "relevance": {
         "topic": "AI subprocessors",
         "signals": {
-          "filesRead": ["**/*subprocessor*", "**/*questionnaire*", "**/*CAIQ*", "**/*HECVAT*", "**/*vendor-assessment*"],
-          "cli": ["diasso-scan"]
+          "filesRead": [
+            "**/*subprocessor*",
+            "**/*questionnaire*",
+            "**/*CAIQ*",
+            "**/*HECVAT*",
+            "**/*vendor-assessment*"
+          ],
+          "cli": [
+            "diasso-scan"
+          ]
         }
       }
     }

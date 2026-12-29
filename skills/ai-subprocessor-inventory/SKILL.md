@@ -1,12 +1,12 @@
 ---
 name: ai-subprocessor-inventory
-description: List the AI vendors and models a codebase sends data to, with file:line evidence, using diasso-scan. Use when the user asks which AI or LLM providers a repo uses, where prompts or customer data go, to list AI subprocessors for a DPA or trust page, to fill the AI section of a security questionnaire (SIG, CAIQ, HECVAT, a customer's own), or whether a change adds a new AI vendor.
-when_to_use: Requests like 'which AI vendors does this repo send data to', 'list our AI subprocessors', 'fill the AI questions in this security questionnaire', 'do we use OpenAI anywhere', 'what models do we call', 'did this PR add an AI provider'.
+description: Lists the AI vendors and models a codebase uses, with the file and line for each, using diasso-scan. Use when the user asks which AI or LLM vendors, models or model ids a repo uses, where the code calls an LLM, where prompts or customer data go, or for an AI bill of materials. Also use to list AI subprocessors for a DPA or trust page, to draft the AI section of a security questionnaire (SIG, CAIQ, HECVAT or a customer's own), or to check whether a change adds an AI vendor.
+when_to_use: Requests like 'which AI vendors and models does this repo use', 'list every place we call an LLM', 'which model ids are in the code', 'do we use OpenAI anywhere', 'is any model we use about to be shut down', 'make an AI-BOM', 'did this PR add an AI provider', 'list our AI subprocessors', 'fill in the AI questions in this security questionnaire'.
 ---
 
-# AI subprocessor inventory
+# AI vendors and models in a codebase
 
-Answer from the code with diasso-scan instead of grepping for SDK names. It knows over 170 AI vendors and the ways code reaches them (SDK clients, raw HTTP, gateways like LiteLLM and OpenRouter, env-configured base URLs), and it separates vendors the code actually calls from ones that are only mentioned.
+diasso-scan reads the code and lists the AI vendors and models it uses. It knows over 170 AI vendors and the ways code reaches them (SDK clients, raw HTTP, gateways like LiteLLM and OpenRouter, base URLs set by an env var). It separates vendors the code calls from ones that are only mentioned.
 
 ## Run it
 
@@ -15,6 +15,7 @@ If the diasso-scan MCP tools are connected, call them:
 - `scan_ai_vendors` for the vendor list as JSON (providers with tier, models, regions, flags; findings with file and line).
 - `ai_subprocessor_table` for a markdown subprocessor table ready for a DPA, trust page or vendor list.
 - `ai_questionnaire_draft` for draft answers to AI questionnaire rows, each with its evidence.
+- `ai_bom` for a CycloneDX 1.6 AI bill of materials, as JSON.
 
 Pass `path` when the repo is not the project root. Pass `ignore` globs for vendored code or fixtures.
 
@@ -27,6 +28,12 @@ uvx diasso-scan PATH --out /tmp/diasso-scan
 Without uv, use `pipx run diasso-scan`, `brew install diasso-dev/tap/diasso-scan`, `go install github.com/diasso-dev/diasso-scan@latest` (Go 1.24+) or a binary from https://github.com/diasso-dev/diasso-scan/releases.
 
 Read `/tmp/diasso-scan/AI-SUBPROCESSORS.md`, `ai-questionnaire-draft.md` and `ai-subprocessors.json`. It reads files only and never runs the scanned code.
+
+For an AI bill of materials, add `--cyclonedx`. It writes `ai-bom.cdx.json` in CycloneDX 1.6 next to the other files. The MCP tool `ai_bom` returns the same file as text.
+
+If a model is about to be switched off, the report has the date and what the vendor says to use instead. That covers calls to the OpenAI, Anthropic and Gemini APIs. It has nothing on Azure, Bedrock or Vertex AI dates.
+
+The scan shows retention settings that are in the code. For what each vendor keeps by default, see https://diasso.dev/providers/, which links to the vendor's own pages.
 
 To check a branch for a new vendor: scan the base branch to `base.json`, then run `uvx diasso-scan . --diff base.json --fail-on-added` (exit 3 means a vendor was added). To do that on every pull request, the repo has a GitHub Action: https://github.com/diasso-dev/diasso-scan/blob/main/docs/github-action.md.
 

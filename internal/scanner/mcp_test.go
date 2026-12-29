@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/url"
 	"os"
@@ -74,7 +75,7 @@ func TestMCPServer(t *testing.T) {
 	for _, tool := range call("tools/list", map[string]any{})["tools"].([]any) {
 		names = append(names, tool.(map[string]any)["name"].(string))
 	}
-	if strings.Join(names, ",") != "scan_ai_vendors,ai_subprocessor_table,ai_questionnaire_draft" {
+	if strings.Join(names, ",") != "scan_ai_vendors,ai_subprocessor_table,ai_questionnaire_draft,ai_bom" {
 		t.Fatalf("tools: %v", names)
 	}
 
@@ -107,6 +108,21 @@ func TestMCPServer(t *testing.T) {
 
 	if r := call("tools/call", map[string]any{"name": "ai_questionnaire_draft", "arguments": map[string]any{"path": goApp}}); r["isError"] == true {
 		t.Fatalf("client root go-app: %v", text(r))
+	}
+
+	var bom struct {
+		BOMFormat, SpecVersion string
+		Components             []any
+	}
+	if s := text(call("tools/call", map[string]any{"name": "ai_bom", "arguments": map[string]any{}})); json.Unmarshal([]byte(s), &bom) != nil || bom.BOMFormat != "CycloneDX" || bom.SpecVersion != "1.6" || len(bom.Components) == 0 {
+		t.Fatalf("ai_bom: %.300s", s)
+	}
+	big := &Inventory{Repo: "big"}
+	for i := range 2000 {
+		big.Providers = append(big.Providers, Provider{ID: fmt.Sprint("p", i), Name: "Example", Tier: TierCalled, Subprocessor: true})
+	}
+	if s, err := mcpBOM(big); err == nil || s != "" || !strings.Contains(err.Error(), "--cyclonedx") {
+		t.Fatalf("a BOM over the limit must be an error, not cut JSON: %v", err)
 	}
 
 	// Outside the allowed directory: refused, as a tool error.
