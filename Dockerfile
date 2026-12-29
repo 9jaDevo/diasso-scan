@@ -16,5 +16,6 @@ LABEL org.opencontainers.image.source="https://github.com/diasso-dev/diasso-scan
       io.artifacthub.package.keywords="ai-bom,sbom,cyclonedx,subprocessors,vendor-risk,llm,static-analysis" \
       io.artifacthub.package.logo-url="https://diasso.dev/brand/mark-512.png"
 COPY bin/linux_${TARGETARCH}/diasso-scan /usr/local/bin/diasso-scan
+COPY LICENSE NOTICE /licenses/
 WORKDIR /src
 ENTRYPOINT ["diasso-scan"]

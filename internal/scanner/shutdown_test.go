@@ -1,0 +1,126 @@
+package scanner
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestModelShutdowns(t *testing.T) {
+	py := func(model string) string {
+		return "from openai import OpenAI\nc = OpenAI()\nr = c.chat.completions.create(model=\"" + model + "\", messages=m)\n"
+	}
+	claude := func(model string) string {
+		return "import anthropic\nc = anthropic.Anthropic()\nr = c.messages.create(model=\"" + model + "\", max_tokens=9, messages=m)\n"
+	}
+	gemini := func(client, model string) string {
+		return "from google import genai\nc = genai.Client(" + client + ")\nr = c.models.generate_content(model=\"" + model + "\", contents=m)\n"
+	}
+	const before, after = "2027-01-01", "2027-03-01"
+	for _, c := range []struct{ name, src, day, want string }{ // want "": no shutdown reported
+		{"openai", py("gpt-4o"), before, "OpenAI stops serving gpt-4o on the OpenAI API on 2027-01-14. OpenAI names gpt-6-luna as the replacement. Source: https://developers.openai.com/api/docs/deprecations"},
+		{"on the day", py("gpt-4o"), "2027-01-14", "OpenAI stops serving gpt-4o on the OpenAI API on 2027-01-14."},
+		{"after the date", py("gpt-4o"), after, "OpenAI said it would stop serving gpt-4o on the OpenAI API on 2027-01-14, and that date has passed. OpenAI names gpt-6-luna"},
+		{"dated id", py("gpt-4o-2024-08-06"), before, "OpenAI stops serving gpt-4o-2024-08-06 on"},
+		{"already stopped", py("gpt-4-0613"), before, "OpenAI stopped serving gpt-4-0613 on the OpenAI API on 2026-10-23."},
+		{"replacement is stopped too", py("o1-mini"), before, "OpenAI stopped serving o1-mini on the OpenAI API on 2025-10-27. Source:"},
+		{"near miss", py("gpt-4o-2024-08-07"), before, ""},
+		{"near miss 2", py("gpt-4.1-mini-long-context"), before, ""},
+		{"current model", py("gpt-6-luna"), before, ""},
+		{"azure", "from openai import AzureOpenAI\nc = AzureOpenAI(azure_endpoint=\"https://x.openai.azure.com\")\nr = c.chat.completions.create(model=\"gpt-4o\", messages=m)\n", before, ""},
+		{"openrouter", "from openai import OpenAI\nc = OpenAI(base_url=\"https://openrouter.ai/api/v1\")\nr = c.chat.completions.create(model=\"openai/gpt-4o\", messages=m)\n", before, ""},
+		{"bedrock", "import boto3\nb = boto3.client(\"bedrock-runtime\")\nr = b.converse(modelId=\"us.anthropic.claude-opus-4-5-20251101-v1:0\", messages=m)\n", before, ""},
+		{"litellm to openai", "import litellm\nr = litellm.completion(model=\"openai/gpt-4o\", messages=m)\n", before, "OpenAI stops serving openai/gpt-4o on the OpenAI API"},
+		{"litellm to azure", "import litellm\nr = litellm.completion(model=\"azure/gpt-4o\", messages=m)\n", before, ""},
+		{"anthropic", claude("claude-opus-4-5"), before, "Anthropic stops serving claude-opus-4-5 on the Claude API on 2027-01-22. Anthropic names claude-opus-5-6 or claude-opus-5-5 as the replacement."},
+		{"anthropic alias the page does not list", claude("claude-opus-4-1"), before, ""},
+		{"claude on vertex", "from anthropic import AnthropicVertex\nc = AnthropicVertex()\nr = c.messages.create(model=\"claude-opus-4-5@20251101\", max_tokens=9, messages=m)\n", before, ""},
+		{"gemini, earliest date", gemini("", "gemini-3.1-flash-lite"), before, "Google may stop serving gemini-3.1-flash-lite on the Gemini API from 2027-05-07, the earliest date it gives."},
+		{"gemini, earliest date passed", gemini("", "gemini-3.1-flash-lite"), "2027-06-01", "The earliest date Google gave for stopping gemini-3.1-flash-lite on the Gemini API, 2027-05-07, has passed."},
+		{"gemini, rerouted", gemini("", "gemini-2.5-flash"), before, "From 2026-12-01, Google answers calls to gemini-2.5-flash on the Gemini API with gemini-3.5-flash-lite."},
+		{"vertex", gemini("vertexai=True, project=\"p\"", "gemini-2.5-flash"), before, ""},
+		{"only a name", "NAMES = [\"gpt-4o\"]\n", before, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			setDay(t, c.day)
+			inv, _ := scanTree(t, map[string]string{"app/x.py": c.src})
+			var got []string
+			for _, p := range inv.Providers {
+				for _, s := range p.Shutdowns {
+					got = append(got, s.Text)
+				}
+			}
+			if all := strings.Join(got, "\n"); c.want == "" && all != "" || !strings.Contains(all, c.want) {
+				t.Errorf("got %q, want %q: %+v", all, c.want, inv.Providers)
+			}
+		})
+	}
+
+	setDay(t, before)
+	old, _ := scanTree(t, map[string]string{"app/x.py": py("gpt-6-luna")})
+	cur, _ := scanTree(t, map[string]string{"app/x.py": py("gpt-4o")})
+	for _, c := range []struct {
+		a, b *Inventory
+		want bool
+	}{{old, cur, true}, {cur, old, false}} {
+		var b strings.Builder
+		if err := WriteChanges(&b, c.a, c.b, Diff(c.a, c.b)); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(b.String(), "stops serving gpt-4o "); got != c.want {
+			t.Errorf("PR note = %v, want %v:\n%s", got, c.want, b.String())
+		}
+	}
+	var page, qs strings.Builder
+	if err := WritePage(&page, cur); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteQuestionnaire(&qs, cur); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(page.String(), "stops serving gpt-4o ") || !strings.Contains(qs.String(), "stops serving gpt-4o ") {
+		t.Error("the page or the questionnaire draft does not name the shutdown")
+	}
+}
+
+func setDay(t *testing.T, day string) {
+	d, err := time.Parse(time.DateOnly, day)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := now
+	now = func() time.Time { return d }
+	t.Cleanup(func() { now = old })
+}
+
+// TestShutdownTable: dates parse, no id is listed twice for a vendor, every id
+// is one the scanner can report, and no replacement is itself on the list.
+func TestShutdownTable(t *testing.T) {
+	for id, v := range shutdownVendors {
+		if byID[id] == nil {
+			t.Errorf("%s: not in the vendor table", id)
+		}
+		seen := map[string]bool{}
+		for _, r := range v.rows {
+			if _, err := time.Parse(time.DateOnly, r.date); err != nil {
+				t.Error(err)
+			}
+			for _, m := range strings.Fields(r.models) {
+				if seen[m] {
+					t.Errorf("%s: %s twice", id, m)
+				}
+				seen[m] = true
+				if _, ok := classifyModel(m); !ok {
+					t.Errorf("%s: the scanner never reports %s", id, m)
+				}
+			}
+		}
+		for _, r := range v.rows {
+			for _, m := range strings.Fields(r.replacement) {
+				if seen[m] {
+					t.Errorf("%s: replacement %s is stopping too", id, m)
+				}
+			}
+		}
+	}
+}

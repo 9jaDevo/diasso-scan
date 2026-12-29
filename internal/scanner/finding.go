@@ -63,21 +63,22 @@ type Finding struct {
 
 // Provider is the per-vendor summary.
 type Provider struct {
-	ID             string   `json:"id"`
-	Name           string   `json:"name"`
-	Kind           string   `json:"kind"`
-	Subprocessor   bool     `json:"subprocessor"`
-	Tier           string   `json:"tier"`             // called-in-code | mentioned | unlisted-endpoint | customer-key
-	Reason         string   `json:"reason,omitempty"` // why a mentioned provider is not confirmed
-	Note           string   `json:"note,omitempty"`
-	Purposes       []string `json:"purposes"`
-	Models         []string `json:"models"`
-	Regions        []string `json:"regions"`
-	Endpoints      []string `json:"endpoints"`
-	DataCategories []string `json:"data_categories"`
-	Flags          []string `json:"flags"`
-	Files          []string `json:"files"`
-	Evidence       int      `json:"evidence_count"`
+	ID             string     `json:"id"`
+	Name           string     `json:"name"`
+	Kind           string     `json:"kind"`
+	Subprocessor   bool       `json:"subprocessor"`
+	Tier           string     `json:"tier"`             // called-in-code | mentioned | unlisted-endpoint | customer-key
+	Reason         string     `json:"reason,omitempty"` // why a mentioned provider is not confirmed
+	Note           string     `json:"note,omitempty"`
+	Purposes       []string   `json:"purposes"`
+	Models         []string   `json:"models"`
+	Shutdowns      []Shutdown `json:"model_shutdowns,omitempty"`
+	Regions        []string   `json:"regions"`
+	Endpoints      []string   `json:"endpoints"`
+	DataCategories []string   `json:"data_categories"`
+	Flags          []string   `json:"flags"`
+	Files          []string   `json:"files"`
+	Evidence       int        `json:"evidence_count"`
 }
 
 // Inventory is the whole result, written as ai-subprocessors.json.

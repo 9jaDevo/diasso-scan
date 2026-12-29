@@ -2,7 +2,7 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
-  "serialNumber": "urn:uuid:03466004-e220-5eba-ad35-5a9128ed17c3",
+  "serialNumber": "urn:uuid:9c3176f3-c4ec-5956-8058-3c13cdba511e",
   "version": 1,
   "metadata": {
     "timestamp": "1970-01-01T00:00:00Z",
@@ -28,7 +28,7 @@
     "properties": [
       {
         "name": "diasso:rules-version",
-        "value": "38"
+        "value": "39"
       }
     ]
   },
@@ -364,6 +364,10 @@
           "value": "file-or-image-input"
         },
         {
+          "name": "diasso:model_shutdown",
+          "value": "gemini-2.5-flash 2026-12-01 https://ai.google.dev/gemini-api/docs/deprecations"
+        },
+        {
           "name": "diasso:evidence",
           "value": "src/gemini.ts:3 env: GEMINI_API_KEY"
         },
@@ -417,6 +421,10 @@
         {
           "name": "diasso:flag",
           "value": "tool-calling"
+        },
+        {
+          "name": "diasso:model_shutdown",
+          "value": "gpt-4o 2027-01-14 https://developers.openai.com/api/docs/deprecations"
         },
         {
           "name": "diasso:evidence",

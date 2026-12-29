@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
 	"regexp"
 	"sort"
 	"strconv"
@@ -119,11 +118,7 @@ func WriteCycloneDX(w io.Writer, inv *Inventory) error {
 	h := sha1.Sum(append([]byte("diasso-scan/ai-bom\x00"), b...))
 	h[6], h[8] = h[6]&0x0f|0x50, h[8]&0x3f|0x80 // name-based UUID (version 5, RFC 4122 variant)
 	bom.Serial = fmt.Sprintf("urn:uuid:%x-%x-%x-%x-%x", h[0:4], h[4:6], h[6:8], h[8:10], h[10:16])
-	t := time.Now()
-	if s, err := strconv.ParseInt(os.Getenv("SOURCE_DATE_EPOCH"), 10, 64); err == nil {
-		t = time.Unix(s, 0)
-	}
-	bom.Metadata.Timestamp = t.UTC().Format(time.RFC3339)
+	bom.Metadata.Timestamp = now().UTC().Format(time.RFC3339)
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	enc.SetEscapeHTML(false)
@@ -301,6 +296,9 @@ func cdxBuild(inv *Inventory) cdxBOM {
 			for _, v := range list.vals {
 				addProp(&s.Props, list.name, v)
 			}
+		}
+		for _, e := range p.Shutdowns { // no sentence: its tense would change the serial number
+			addProp(&s.Props, "diasso:model_shutdown", strings.Join(e.Models, ", ")+" "+e.Date+" "+e.Source)
 		}
 		// Services have no evidence field in CycloneDX: file:line goes in properties.
 		for _, f := range byProv[p.ID] {

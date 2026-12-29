@@ -43,8 +43,11 @@ process.exit(r.status === null ? 2 : r.status);
 """
 
 
+LEGAL = ("LICENSE", "NOTICE")
+
+
 def binaries(version, rel):
-    """platform -> (binary, LICENSE), each archive checked against checksums.txt."""
+    """platform -> (binary, {LICENSE, NOTICE}), each archive checked against checksums.txt."""
     sums = dict(reversed(l.split()) for l in open(os.path.join(rel, "checksums.txt")) if l.strip())
     out = {}
     for plat in WHEEL:
@@ -55,21 +58,21 @@ def binaries(version, rel):
             sys.exit(f"checksum mismatch: {name}")
         if win:
             z = zipfile.ZipFile(io.BytesIO(data))
-            out[plat] = z.read("diasso-scan.exe"), z.read("LICENSE")
+            out[plat] = z.read("diasso-scan.exe"), {n: z.read(n) for n in LEGAL}
         else:
             t = tarfile.open(fileobj=io.BytesIO(data))
-            out[plat] = t.extractfile("diasso-scan").read(), t.extractfile("LICENSE").read()
+            out[plat] = t.extractfile("diasso-scan").read(), {n: t.extractfile(n).read() for n in LEGAL}
     return out
 
 
-def wheel(version, plat, binary, licence, out):
+def wheel(version, plat, binary, legal, out):
     info, exe = f"diasso_scan-{version}.dist-info", "diasso-scan" + (".exe" if plat.startswith("windows") else "")
     tags = "".join(f"Tag: py3-none-{t}\n" for t in WHEEL[plat].split("."))
     meta = (f"Metadata-Version: 2.4\nName: diasso-scan\nVersion: {version}\nSummary: {SUMMARY}\nAuthor: Diasso\n"
-            "License-Expression: MIT\nLicense-File: LICENSE\nRequires-Python: >=3.8\nKeywords: ai,subprocessors,sbom,ai-bom,security,compliance\n"
+            "License-Expression: MIT\nLicense-File: LICENSE\nLicense-File: NOTICE\nRequires-Python: >=3.8\nKeywords: ai,subprocessors,sbom,ai-bom,security,compliance\n"
             "Project-URL: Homepage, https://diasso.dev\nProject-URL: Source, https://github.com/diasso-dev/diasso-scan\n"
             f"Description-Content-Type: text/markdown\n\n{README.format(run='uvx diasso-scan')}")
-    files = [(f"diasso_scan-{version}.data/scripts/{exe}", binary, 0o755), (f"{info}/licenses/LICENSE", licence, 0o644),
+    files = [(f"diasso_scan-{version}.data/scripts/{exe}", binary, 0o755), *((f"{info}/licenses/{n}", d, 0o644) for n, d in legal.items()),
              (f"{info}/METADATA", meta.encode(), 0o644),
              (f"{info}/WHEEL", f"Wheel-Version: 1.0\nGenerator: diasso-scan\nRoot-Is-Purelib: false\n{tags}".encode(), 0o644)]
     record = "".join(f"{n},sha256={base64.urlsafe_b64encode(hashlib.sha256(d).digest()).rstrip(b'=').decode()},{len(d)}\n" for n, d, _ in files)
@@ -87,7 +90,7 @@ def npm(version, bins, out):
            "keywords": ["ai", "llm", "subprocessors", "ai-bom", "security", "compliance", "openai", "anthropic"], "engines": {"node": ">=18"},
            "os": ["linux", "darwin", "win32"], "cpu": ["x64", "arm64"]}
     files = [("package.json", json.dumps(pkg, indent=2).encode(), 0o644), ("README.md", README.format(run="npx diasso-scan").encode(), 0o644),
-             ("LICENSE", bins["linux_amd64"][1], 0o644), ("bin/diasso-scan.js", LAUNCHER.encode(), 0o755)]
+             *((n, d, 0o644) for n, d in bins["linux_amd64"][1].items()), ("bin/diasso-scan.js", LAUNCHER.encode(), 0o755)]
     files += [(f"bin/{p}/diasso-scan" + (".exe" if p.startswith("windows") else ""), b, 0o755) for p, (b, _) in bins.items()]
     with tarfile.open(os.path.join(out, f"diasso-scan-{version}.tgz"), "w:gz") as t:
         for n, d, mode in files:
@@ -103,6 +106,6 @@ if __name__ == "__main__":
     bins = binaries(tag[1:], rel)
     for sub in ("pypi", "npm"):
         os.makedirs(os.path.join(out, sub), exist_ok=True)
-    for plat, (binary, licence) in bins.items():
-        wheel(tag[1:], plat, binary, licence, os.path.join(out, "pypi"))
+    for plat, (binary, legal) in bins.items():
+        wheel(tag[1:], plat, binary, legal, os.path.join(out, "pypi"))
     npm(tag[1:], bins, os.path.join(out, "npm"))

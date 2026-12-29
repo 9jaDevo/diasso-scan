@@ -2,7 +2,7 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
-  "serialNumber": "urn:uuid:17f61d12-c483-5920-b08e-20a3ea5bbd22",
+  "serialNumber": "urn:uuid:bd07e0b5-cd37-5df6-a7df-0b0599239ecf",
   "version": 1,
   "metadata": {
     "timestamp": "1970-01-01T00:00:00Z",
@@ -28,7 +28,7 @@
     "properties": [
       {
         "name": "diasso:rules-version",
-        "value": "38"
+        "value": "39"
       }
     ]
   },
@@ -341,6 +341,10 @@
         {
           "name": "diasso:flag",
           "value": "store:false"
+        },
+        {
+          "name": "diasso:model_shutdown",
+          "value": "gpt-4.1 2027-01-14 https://developers.openai.com/api/docs/deprecations"
         },
         {
           "name": "diasso:evidence",

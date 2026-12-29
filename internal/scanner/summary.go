@@ -153,6 +153,9 @@ func summarize(fs []Finding) []Provider {
 			}
 			sort.Strings(*s)
 		}
+		if p.Subprocessor {
+			p.Shutdowns = shutdowns(id, p.Models)
+		}
 		sort.SliceStable(p.Files, func(a, b int) bool { return !devFile[p.Files[a]] && devFile[p.Files[b]] }) // product files first (#46)
 		out = append(out, *p)
 	}

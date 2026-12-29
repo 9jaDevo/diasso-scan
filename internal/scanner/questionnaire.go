@@ -148,6 +148,10 @@ func (d *draft) features() {
 	d.q("AI-01", "Does your product use AI/ML or generative AI features? List each AI feature.",
 		either(len(d.subs) > 0 || len(d.calls) > 0, "Yes. AI call sites by module: "+orNone(feats, "none recognized (providers are referenced, but no call shape was recognized)")+". Name each product feature in your own words.",
 			absent("no AI provider or AI call")), statusIf(len(d.subs) > 0 || len(d.calls) > 0, stPart), d.calls)
+	end := ""
+	for _, p := range d.subs {
+		end += either(len(p.Shutdowns) > 0, " "+shutdownText(p.Shutdowns), "")
+	}
 	d.q("AI-02", "Provide an inventory of AI systems/models used: provider, model name/version, purpose.",
 		orNone(d.per(func(p Provider) []string {
 			if p.Kind != "llm" {
@@ -158,7 +162,7 @@ func (d *draft) features() {
 				ep = "endpoints " + strings.Join(p.Endpoints, ", ")
 			}
 			return []string{"models " + orNot(p.Models), "purpose " + strings.Join(p.Purposes, "; "), ep}
-		}), absent("no AI model provider")), statusIf(len(d.subs) > 0, stCode), d.ev(func(f Finding) bool { return f.Kind == "model" || (f.Kind == "call" && f.Model != "") }))
+		}), absent("no AI model provider"))+either(end != "", "."+end, ""), statusIf(len(d.subs) > 0, stCode), d.ev(func(f Finding) bool { return f.Kind == "model" || (f.Kind == "call" && f.Model != "") }))
 	d.q("AI-03", "Do you develop/train your own models, fine-tune third-party models, or only call third-party models via API?",
 		either(len(d.ftEv) > 0, "The code creates fine-tuning jobs or uploads fine-tuning files (see evidence). State what data goes into them.",
 			"Fine-tuning or training jobs: "+absent("none")+either(len(d.subs) > 0 || len(d.calls) > 0, " The models found are called through APIs.", ""))+either(len(d.names(vendorKind("self-hosted"))) > 0, " It also runs self-hosted models (see AI-06).", ""), stPart, d.ftEv)

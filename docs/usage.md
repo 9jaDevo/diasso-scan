@@ -52,7 +52,9 @@ Top level:
 | `providers` | array | One entry per vendor (below). |
 | `findings` | array | Every matched signal (below). |
 
-`providers[]`: `id`, `name`, `kind` (`llm`, `web`, `vector-db`, `observability`, `framework`, `self-hosted`, `sandbox`), `subprocessor` (bool), `tier` (`called-in-code`, `unlisted-endpoint`, `customer-key`, `mentioned`), `reason` (why a mention is not confirmed), `note`, `purposes`, `models`, `regions`, `endpoints`, `data_categories`, `flags`, `files`, `evidence_count`.
+`providers[]`: `id`, `name`, `kind` (`llm`, `web`, `vector-db`, `observability`, `framework`, `self-hosted`, `sandbox`), `subprocessor` (bool), `tier` (`called-in-code`, `unlisted-endpoint`, `customer-key`, `mentioned`), `reason` (why a mention is not confirmed), `note`, `purposes`, `models`, `model_shutdowns`, `regions`, `endpoints`, `data_categories`, `flags`, `files`, `evidence_count`.
+
+`model_shutdowns[]`: `models`, `date`, `replacement`, `source`, `text`. It is there when OpenAI, Anthropic or Google lists a stop date for a model your code calls on their own API. Azure, Bedrock, Vertex AI and gateways set their own dates, so you get nothing for those.
 
 `findings[]`: `file`, `line`, `provider`, `kind` (`import`, `dependency`, `env`, `endpoint`, `host`, `vendor-call`, `call`, `model`, `region`, `flag`, `prompt-logging`), `match` (the matched token), `purpose`, `model`, `region`, `flags`, `data_categories`, `dev_only`.
 

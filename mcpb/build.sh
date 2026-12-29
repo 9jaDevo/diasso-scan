@@ -18,11 +18,12 @@ jq -r '.[] | select(.type == "Binary") | "\(.goos) \(.goarch) \(.path)"' "$root/
 test -f "$tmp/server/diasso-scan-windows-amd64.exe"
 cp "$here/run.sh" "$tmp/server/run.sh"
 cp "$root/LICENSE" "$tmp/LICENSE"
+cp "$root/NOTICE" "$tmp/NOTICE"
 cp "$here/icon.png" "$tmp/icon.png"
 sed "s/\"version\": \"0.0.0\"/\"version\": \"$v\"/" "$here/manifest.json" > "$tmp/manifest.json"
 grep -q "\"version\": \"$v\"" "$tmp/manifest.json"
 out="$root/dist/diasso-scan-$v.mcpb"
 rm -f "$out"
-(cd "$tmp" && zip -qrX "$out" manifest.json icon.png LICENSE server)
+(cd "$tmp" && zip -qrX "$out" manifest.json icon.png LICENSE NOTICE server)
 rm -rf "$tmp"
 echo "$out"

@@ -700,6 +700,9 @@ func WritePage(out io.Writer, inv *Inventory) error {
 			if p.Note != "" {
 				fmt.Fprintf(&w, "- **%s:** %s\n", p.Name, p.Note)
 			}
+			for _, s := range p.Shutdowns {
+				fmt.Fprintf(&w, "- %s\n", s.Text)
+			}
 		}
 		w.WriteString("\n")
 	}
@@ -948,8 +951,15 @@ func WriteChanges(out io.Writer, old, cur *Inventory, ch []Change) error {
 		case "removed":
 			fmt.Fprintf(&w, "- **Removed:** %s.\n", c.Provider.Name)
 		case "models":
-			fmt.Fprintf(&w, "- **Models changed** for %s: %s.%s\n", c.Provider.Name, strings.Join(c.Models, ", "),
-				either(slices.ContainsFunc(c.Models, func(m string) bool { return m[0] == '+' && keptModel(m) }), " The new model keeps prompts for about 30 days unless you are approved for zero data retention on it. Check what you told customers.", ""))
+			var added []string
+			for _, m := range c.Models {
+				if m[0] == '+' {
+					added = append(added, m[1:])
+				}
+			}
+			end := shutdownText(shutdowns(c.Provider.ID, added))
+			fmt.Fprintf(&w, "- **Models changed** for %s: %s.%s%s\n", c.Provider.Name, strings.Join(c.Models, ", "),
+				either(slices.ContainsFunc(c.Models, func(m string) bool { return m[0] == '+' && keptModel(m) }), " The new model keeps prompts for about 30 days unless you are approved for zero data retention on it. Check what you told customers.", ""), either(end != "", " "+end, ""))
 		case "added-customer-key":
 			fmt.Fprintf(&w, "- **Added (customer-key):** %s. Evidence: %s. The code builds its client only with a key passed in at run time; confirm your service never calls it with your own key, or treat it as a new subprocessor.\n", c.Provider.Name, mdPaths(c.Provider.Files))
 		case "removed-customer-key":

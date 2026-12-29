@@ -4,6 +4,11 @@ All notable changes to Diasso Scan, called ai-inventory before v0.4.0. Versions 
 
 ## Unreleased
 
+## v0.5.33 (2026-12-29)
+
+- Is a model in your code about to be switched off? The report now gives you the date, the replacement and a link to the vendor's page. For example, `gpt-4o` stops on 2027-01-14 on the OpenAI API. It covers OpenAI, Anthropic and the Gemini API, and models that have already stopped too. If you call them through Azure, Bedrock, Vertex AI or a gateway, it says nothing, because those have their own dates.
+- The downloads now include `NOTICE`, with the licences of models.dev and Go. It was missing from the archives, the Python package, the Claude Desktop bundle and the Docker image.
+
 ## v0.5.32 (2026-12-29)
 
 - sbomify has a checker for AI-BOM files, and ours was missing a few things it needs. So I fixed that. In `--cyclonedx` every model now says who makes it and which version it is, and it has a model card. It passes there now.
