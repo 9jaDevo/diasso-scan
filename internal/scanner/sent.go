@@ -99,7 +99,7 @@ func nameSentIn(name string, def int, lines []string, loose bool, from, to int, 
 			if m := ownerRe.FindStringIndex(l[:at]); m != nil { // f"{self.BASE}/listen": the value starts at self
 				at = m[0]
 			}
-			if sentAt(lines, j, l, at, loose) {
+			if sentAt(lines, j, l, at, loose) || structSent(lines, j, l, loc[0], loc[1]) {
 				return j
 			}
 			if m := paramDefaultRe.FindStringSubmatch(l[:at]); hop && m != nil && nameSentIn(m[1], j, lines, loose, j, min(len(lines), j+80), false) >= 0 {
@@ -342,6 +342,9 @@ func inText(pre string) bool {
 // ctxPrefix: the code before a value on line i, pre, with the lines above it
 // that it continues: a call chain, or a value on a line of its own.
 func ctxPrefix(lines []string, i int, pre string) string {
+	if head := blockLet(lines, i, pre); head != "" {
+		return head
+	}
 	if t := strings.TrimSpace(pre); t != "" && !ternaryArmRe.MatchString(t) {
 		if top := chainTop(lines, i, pre); top < i {
 			return joinChain(strings.Join(lines[top:i], "\n") + "\n" + pre)
@@ -361,6 +364,90 @@ func ctxPrefix(lines []string, i int, pre string) string {
 		}
 	}
 	return joinChain(strings.Join(lines[from:i], "\n") + "\n" + pre)
+}
+
+// blockLetRe: an assignment from an if block (Rust, Kotlin), up to the "if".
+// elseRe: the line between two arms. fmtMacroRe: a Rust format!( that only
+// builds the value.
+var (
+	blockLetRe = regexp.MustCompile(`^(\s*(?:let(?:\s+mut)?|va[lr])\s+\w+\s*(?::[^=]+)?=\s*)if\b[^;]*\{\s*$`)
+	elseRe     = regexp.MustCompile(`^\s*\}\s*else\b[^;]*\{\s*$`)
+	fmtMacroRe = regexp.MustCompile(`&?\bformat!\(\s*$`)
+)
+
+// blockLet: the value after pre on line i is the only expression of an arm of
+// "let base_url = if global {": the "let base_url = " it belongs to, or "".
+// ponytail: arms of one line each; a match arm is not read.
+func blockLet(lines []string, i int, pre string) string {
+	if strings.TrimSpace(fmtMacroRe.ReplaceAllString(pre, "")) != "" {
+		return ""
+	}
+	arm := false // the next line up is an arm's value, not its opening line
+	for k := i - 1; k >= max(0, i-20); k-- {
+		switch {
+		case strings.TrimSpace(lines[k]) == "":
+		case arm:
+			arm = false
+		case elseRe.MatchString(lines[k]):
+			arm = true
+		default:
+			if m := blockLetRe.FindStringSubmatch(lines[k]); m != nil {
+				return m[1]
+			}
+			return ""
+		}
+	}
+	return ""
+}
+
+var (
+	// addrFieldRe: a struct field that holds the address of a request, by its
+	// shorthand or its key (AwsRequest { host, .. }, &Req{Host: host}).
+	addrFieldRe = regexp.MustCompile(`(?i)^(?:host|host_?name|ur[il]|endpoint|base_?ur[il])$`)
+	fieldKeyRe  = regexp.MustCompile(`(?:^|[{,\s])(\w+)\s*:\s*&?$`)
+	fieldEndRe  = regexp.MustCompile(`^(?:\.clone\(\))?\s*(?:[,}]|$)`)
+	structArgRe = regexp.MustCompile(`[(,]\s*&?(?:\w+(?:::|\.))*[A-Z]\w*\s*$`)
+)
+
+// structSent: name, at l[at:end] on line j, is the address field of a struct
+// literal that is itself an argument of a request call:
+// aws_fetch(client, AwsRequest { host, .. }). ponytail: 30 lines up at most.
+func structSent(lines []string, j int, l string, at, end int) bool {
+	if !fieldEndRe.MatchString(l[end:]) {
+		return false
+	}
+	field := l[at:end]
+	if m := fieldKeyRe.FindStringSubmatch(l[:at]); m != nil {
+		field = m[1]
+	} else if t := strings.TrimSpace(l[:at]); t != "" && !strings.ContainsAny(t[len(t)-1:], "{,") {
+		return false
+	}
+	if !addrFieldRe.MatchString(field) {
+		return false
+	}
+	pre := logLitRe.ReplaceAllString(strings.Join(append(append([]string{}, lines[max(0, j-30):j]...), l[:at]), "\n"), `""`)
+	depth, inStruct := 0, false
+	for k := len(pre) - 1; k >= 0; k-- {
+		switch pre[k] {
+		case ')', '}', ']':
+			depth++
+		case '(', '{', '[':
+			if depth > 0 {
+				depth--
+				continue
+			}
+			if !inStruct {
+				if pre[k] != '{' || !structArgRe.MatchString(pre[:k]) {
+					return false
+				}
+				inStruct = true
+				continue
+			}
+			m := callNameRe.FindStringSubmatch(pre[:k])
+			return pre[k] == '(' && m != nil && requestCall(pre[:k], m[2])
+		}
+	}
+	return false
 }
 
 func sentPre(pre string, loose bool) bool {
@@ -412,6 +499,7 @@ func sentPre(pre string, loose bool) bool {
 func assignedName(lines []string, i int, line string, col int) string {
 	pre := urlCtorRe.ReplaceAllString(ctxPrefix(lines, i, valuePrefix(line, col)), "") // const u = new URL("...")
 	pre = parenDefaultRe.ReplaceAllString(pre, "$1 $2")                                // const h = (cfg.host || "api.elevenlabs.io").trim()
+	pre = fmtMacroRe.ReplaceAllString(pre, "")                                         // let host = format!("bedrock-runtime.{region}...")
 	if m := assignRe.FindStringSubmatch(pre); m != nil {
 		return m[1]
 	}

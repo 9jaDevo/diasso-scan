@@ -21,6 +21,9 @@ import (
 // errNewSubprocessor is returned by --fail-on-added when the diff adds a provider.
 var errNewSubprocessor = errors.New("new AI subprocessor added since the previous inventory")
 
+// githubURLRe: a GitHub repo address given where a folder is expected (owner, repo).
+var githubURLRe = regexp.MustCompile(`^(?i:(?:https?://|git@|ssh://git@)?(?:www\.)?github\.com)[/:]([\w.-]+)/([\w.-]+?)(?:\.git)?(?:[/?#].*)?$`)
+
 // runScanner scans a repository for AI/LLM providers and writes
 // ai-subprocessors.json, AI-SUBPROCESSORS.md and ai-questionnaire-draft.md.
 // Local only: it reads files and writes the reports, nothing else. The one
@@ -80,7 +83,9 @@ func runScanner(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if st, err := os.Stat(abs); errors.Is(err, fs.ErrNotExist) {
+	if st, err := os.Stat(abs); err != nil && githubURLRe.MatchString(root) {
+		return fmt.Errorf("this scans a folder on your disk. For a public GitHub repo, open %s", githubURLRe.ReplaceAllString(root, "https://diasso.dev/scan/?repo=$1/$2"))
+	} else if errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("%s: no such path", root)
 	} else if err != nil {
 		return err
@@ -149,10 +154,13 @@ func runScanner(args []string, stdout io.Writer) error {
 	if onTerminal(stdout) { // people only: pipes, CI logs and the Action's parsed output stay as they were
 		defer fmt.Fprintln(stdout, feedbackHint)
 	}
-	subs, check, byok, width := 0, 0, 0, 32
+	subs, check, byok, width, atWidth := 0, 0, 0, 32, 0
 	for _, p := range inv.Providers {
 		if p.Subprocessor {
 			width = max(width, len(p.Name))
+			if n := len(scanner.FirstEvidence(inv, p.ID)); n <= 48 { // a longer path just pushes its own row
+				atWidth = max(atWidth, n)
+			}
 		}
 	}
 	for _, p := range inv.Providers {
@@ -168,7 +176,7 @@ func runScanner(args []string, stdout io.Writer) error {
 			if models == "" {
 				models = "-"
 			}
-			fmt.Fprintf(stdout, "%-*s %4d refs  %s\n", width, p.Name, p.Evidence, models)
+			fmt.Fprintf(stdout, "%-*s %4d refs  %-*s  %s\n", width, p.Name, p.Evidence, atWidth, scanner.FirstEvidence(inv, p.ID), models)
 		}
 	}
 	skipped := ""
@@ -228,7 +236,7 @@ var releaseVersion string
 // the checklist in scripts/build_scanner_export.sh). pre-commit builds the
 // hook from a tagless shallow clone, so Go stamps a pseudo-version
 // (v0.0.0-20261223075945-1b2c34060b76); the header shows this instead.
-const lastRelease = "v0.5.35"
+const lastRelease = "v0.5.36"
 
 // pseudoRe: a Go pseudo-version (vX.Y.Z-[pre.]yyyymmddhhmmss-<12 hex>).
 var pseudoRe = regexp.MustCompile(`^v\d+\.\d+\.\d+-(?:[\w.]+\.)?(?:0\.)?\d{14}-[0-9a-f]{12}(?:\+dirty)?$`)

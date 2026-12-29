@@ -350,3 +350,42 @@ func TestStarHint(t *testing.T) {
 		}
 	}
 }
+
+// A GitHub address is not a folder: point to the browser scan.
+func TestScannerGitHubURL(t *testing.T) {
+	for arg, want := range map[string]string{
+		"https://github.com/owner/my.repo":              "https://diasso.dev/scan/?repo=owner/my.repo",
+		"https://github.com/owner/repo.git":             "https://diasso.dev/scan/?repo=owner/repo",
+		"github.com/owner/repo/tree/main/src?tab=x#top": "https://diasso.dev/scan/?repo=owner/repo",
+		"git" + "@github.com:owner/repo.git":            "https://diasso.dev/scan/?repo=owner/repo",
+		"https://gitlab.com/owner/repo":                 "", // no scan link; the path error is worded by the system
+		"https://github.com/owner":                      "",
+	} {
+		err := runScanner([]string{arg, "--out", t.TempDir()}, io.Discard)
+		if err == nil || !strings.HasSuffix(err.Error(), want) || want == "" && strings.Contains(err.Error(), "diasso.dev") || strings.Contains(err.Error(), "\n") {
+			t.Errorf("%s: %v, want it to end with %q", arg, err, want)
+		}
+	}
+	// A folder of that name is scanned.
+	t.Chdir(t.TempDir())
+	if err := os.MkdirAll("github.com/owner/repo", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := runScanner([]string{"github.com/owner/repo", "--out", t.TempDir()}, io.Discard); err != nil {
+		t.Error(err)
+	}
+}
+
+// Each vendor row shows where to look first: a call before an env var name.
+func TestScannerFirstLine(t *testing.T) {
+	repo := t.TempDir()
+	os.WriteFile(filepath.Join(repo, "a.py"), []byte("import os\nKEY = os.environ[\"OPENAI_API_KEY\"]\n"), 0o644)
+	os.WriteFile(filepath.Join(repo, "b.py"), []byte("import openai\n\nclient = openai.OpenAI()\n"), 0o644)
+	var stdout bytes.Buffer
+	if err := runScanner([]string{repo, "--out", t.TempDir()}, &stdout); err != nil {
+		t.Fatal(err)
+	}
+	if row, _, _ := strings.Cut(stdout.String(), "\n"); !strings.Contains(row, " refs  b.py:3  ") {
+		t.Errorf("no file:line in %q", row)
+	}
+}

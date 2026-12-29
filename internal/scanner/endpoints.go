@@ -223,14 +223,19 @@ func (l *lineScan) stringLiterals() {
 				l.add(o)
 			}
 		}
-		id, _ := matchHost(strings.ToLower(lit))
+		host := strings.ToLower(lit)
+		if tmplHostRe.in(lit, host) != "" { // "bedrock-runtime.{region}.amazonaws.com"
+			host = strings.ToLower(tmplHostRe.ReplaceAllString(lit, "x0tmpl"))
+		}
+		id, _ := matchHost(host)
+		host = strings.ReplaceAll(host, "x0tmpl", "*")
 		sure := true
 		if azureSharedRe.MatchString(lit) {
 			id, sure = azureShared("", l.lines, l.i, l.azureOther, l.azureOpen)
 		}
-		if id != "" && !l.hosts[strings.ToLower(lit)] {
-			l.hosts[strings.ToLower(lit)] = true
-			e := l.f("host", id, strings.ToLower(lit))
+		if id != "" && !l.hosts[host] {
+			l.hosts[host] = true
+			e := l.f("host", id, host)
 			if !sure {
 				// stays a mention
 			} else if l.canSend && sentAt(l.lines, l.i, l.line, litAt[li], true) {

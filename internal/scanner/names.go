@@ -9,7 +9,7 @@ import (
 
 // paramNames: the positional parameters of the classes and functions this
 // file defines: a Python class's annotated fields (a dataclass), a def's or
-// a JS function's parameters. A URL passed in the slot of one named for an
+// a JS function's parameters, a Kotlin class's constructor properties. A URL passed in the slot of one named for an
 // address (endpoint, base_url, defaultApiHost) is an address setting, as if
 // passed by that key (bench run 7 W1: deer-flow's
 // ManagedModelProvider("anthropic", "Anthropic", "https://api.anthropic.com")).
@@ -20,6 +20,9 @@ var (
 	pyFieldRe = regexp.MustCompile(`^\s+(\w+)\s*:\s*[^\s=]`)
 	pyBasesRe = regexp.MustCompile(`^\s*class\s+(\w+)\s*\(([^)]*)\)\s*:`)
 	fnDefRe   = regexp.MustCompile(`^\s*(?:export\s+)?(?:async\s+)?(?:def|function)\s+(\w+)\s*\(`)
+	// ktClassRe / ktPropRe: data class SearchProvider(val type: Type, val endpointUrl: String).
+	ktClassRe = regexp.MustCompile(`^\s*(?:(?:public|private|internal|open|data|value)\s+)*class\s+(\w+)\s*\(`)
+	ktPropRe  = regexp.MustCompile(`^\s*(?:@\w+\s+)*(?:(?:private|protected|internal|public|override|vararg|va[lr])\s+)*(\w+)\s*:`)
 )
 
 func paramNames(kind string, lines []string) map[string][]string {
@@ -40,6 +43,10 @@ func paramNames(kind string, lines []string) map[string][]string {
 			}
 		}
 		m := fnDefRe.FindStringSubmatchIndex(l)
+		kt := m == nil && kind == "go" // fileKind files Kotlin under "go"
+		if kt {
+			m = ktClassRe.FindStringSubmatchIndex(l)
+		}
 		if m == nil {
 			continue
 		}
@@ -50,11 +57,14 @@ func paramNames(kind string, lines []string) map[string][]string {
 			switch c := text[k]; {
 			case c == '(' || c == '[' || c == '{' || c == '<':
 				depth++
-			case c == ')' || c == ']' || c == '}' || c == '>' && (k == 0 || text[k-1] != '='):
+			case c == ')' || c == ']' || c == '}' || c == '>' && (k == 0 || text[k-1] != '=' && text[k-1] != '-'):
 				depth--
 			}
 			if depth < 0 || depth == 0 && text[k] == ',' {
 				p := leadIdentRe.FindString(strings.TrimLeft(text[start:k], " \t\n*"))
+				if v := ktPropRe.FindStringSubmatch(text[start:k]); kt && v != nil {
+					p = v[1]
+				}
 				if p != "self" && p != "cls" {
 					names = append(names, p)
 				}

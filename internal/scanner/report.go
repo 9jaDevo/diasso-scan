@@ -737,14 +737,31 @@ func WritePage(out io.Writer, inv *Inventory) error {
 	}
 	for _, p := range inv.Providers {
 		fmt.Fprintf(&w, "### %s (%s)\n\n", p.Name, tierLabel(p.Tier))
-		ev := evidenceFor(inv, func(f Finding) bool { return f.Provider == p.ID })
-		sort.SliceStable(ev, func(a, b int) bool { return evRank(ev[a]) < evRank(ev[b]) }) // product calls first (bench R5)
-		writeEvidence(&w, inv, ev, 25)
+		writeEvidence(&w, inv, rankedEvidence(inv, p.ID), 25)
 		w.WriteString("\n")
 	}
 	w.WriteString("## Change log\n\nRun `diasso-scan --diff <previous ai-subprocessors.json>` on each release to list added and removed providers (for 30-day subprocessor change notices).\n")
 	_, err := io.WriteString(out, w.String())
 	return err
+}
+
+// rankedEvidence: a vendor's findings, product calls first (bench R5).
+func rankedEvidence(inv *Inventory, id string) []Finding {
+	ev := evidenceFor(inv, func(f Finding) bool { return f.Provider == id })
+	sort.SliceStable(ev, func(a, b int) bool { return evRank(ev[a]) < evRank(ev[b]) })
+	return ev
+}
+
+// FirstEvidence is the file:line that AI-SUBPROCESSORS.md lists first for a vendor.
+func FirstEvidence(inv *Inventory, id string) string {
+	ev := rankedEvidence(inv, id)
+	if len(ev) == 0 {
+		return "-"
+	}
+	if ev[0].Line == 0 {
+		return mdPath(ev[0].File)
+	}
+	return fmt.Sprintf("%s:%d", mdPath(ev[0].File), ev[0].Line)
 }
 
 // evRank orders a vendor's evidence for a reviewer: product client calls
