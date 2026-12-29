@@ -2,6 +2,7 @@ package scanner
 
 import (
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -136,6 +137,9 @@ func summarize(fs []Finding) []Provider {
 		p.Subprocessor = p.Tier == TierCalled && p.Kind != "framework" && p.Kind != "self-hosted" && !IsLocal(id)
 		if id == "deepgram" && p.Subprocessor && !contains(p.Flags, "train-opt-out") && !contains(p.Flags, "train-opt-out-var") {
 			p.Flags = addU(p.Flags, "train-default")
+		}
+		if p.Subprocessor && slices.ContainsFunc(p.Models, keptModel) {
+			p.Flags = addU(p.Flags, "model-kept-30d")
 		}
 		if contains(p.Flags, "endpoint-override") {
 			p.Note = strings.TrimSpace(p.Note + " Endpoint may be overridden by config: a base-URL setting can send these calls elsewhere; check where it points in each environment.")

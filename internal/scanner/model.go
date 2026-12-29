@@ -95,6 +95,13 @@ var (
 // Hugging Face (bench bug 8). ponytail: a list of names, extend as needed.
 var openWeightsRe = regexp.MustCompile(`(?i)^(?:\w*gemma|(?:flan-|m|by|umt)?t5|bert|electra|vit|siglip|owlv(?:it|2)|pegasus|gpt-oss|whisper-(?:tiny|base|small|medium|large)|clip-vit)\b`)
 
+// keptModelRe: the models Anthropic lists as Covered Models. Their prompts and answers are kept for about 30 days on every
+// platform unless the company is approved for zero data retention on them (support.claude.com, article 15425695, read 2026-12-29).
+// ponytail: a list of names; a new Covered Model needs a new entry here and in site/scan/scan.js.
+var keptModelRe = regexp.MustCompile(`(?i)\bclaude-(?:opus-5[.-]6|fable-5|mythos-5)(?:\D|$)`)
+
+func keptModel(id string) bool { return keptModelRe.MatchString(id) }
+
 func classifyBare(s string) (string, bool) {
 	for _, fm := range families {
 		if fm.re.MatchString(s) {

@@ -265,7 +265,9 @@ func (d *draft) retention() {
 		either(len(fb) > 0, "Feedback is sent to an AI vendor (see evidence).", absent("no call that sends feedback to an AI vendor")), statusIf(len(fb) > 0, stCode), fb)
 	d.q("AI-25", "How long do AI providers retain prompts and outputs? Do you use zero data retention (ZDR)?",
 		"Retention-related requests in code: "+orNone(flagSummary(d.subs, retentionFlags), "none detected")+". Code shows what was requested, not what the vendor kept; ZDR is an account-level agreement, so answer from your contracts.", stPart,
-		d.ev(func(f Finding) bool { return hasFlag(f, retentionFlags...) }))
+		d.ev(func(f Finding) bool {
+			return hasFlag(f, retentionFlags...) || keptModel(f.Model) || f.Kind == "model" && keptModel(f.Match)
+		}))
 	plEv := d.ev(func(f Finding) bool { return f.Kind == "prompt-logging" || ofVendorKind("observability")(f) })
 	obs := d.names(vendorKind("observability"))
 	d.q("AI-27", "Do you log full prompts and responses? Where, for how long, and who can access them?",

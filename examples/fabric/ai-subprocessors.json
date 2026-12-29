@@ -10,8 +10,8 @@
   "truncated": [
     "scripts/pattern_descriptions/pattern_extracts.json: skipped, data file larger than 256 KB"
   ],
-  "tool_version": "v0.5.30",
-  "rules_version": 36,
+  "tool_version": "v0.5.31",
+  "rules_version": 37,
   "providers": [
     {
       "id": "aimlapi",
@@ -142,6 +142,7 @@
       ],
       "data_categories": [],
       "flags": [
+        "model-kept-30d",
         "streaming"
       ],
       "files": [

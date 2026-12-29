@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -167,6 +168,7 @@ var flagText = map[string]string{
 	"trace-outputs-hidden":    "set to leave answers out of traces",
 	"trace-mask":              "own function edits trace text (check what it removes)",
 	"trace-hide-ignored":      "hide setting has a value the SDK ignores, so the text is still sent (use lowercase true)",
+	"model-kept-30d":          "Claude Opus 5.6, Fable 5 or Mythos 5: prompts are kept for about 30 days unless you are approved for zero data retention on that model",
 	"train-default":           "no mip_opt_out=true in code: Deepgram keeps these requests and trains on them by default",
 	"train-opt-out":           "training opt-out sent (mip_opt_out=true; it counts per request, so check every call has it)",
 	"train-opt-out-var":       "mip_opt_out is set from a variable (Deepgram trains on the request unless it is true)",
@@ -179,7 +181,7 @@ var trainFlags = []string{"train-default", "train-opt-out", "train-opt-out-var"}
 var traceFlags = []string{"trace-inputs-hidden", "trace-outputs-hidden", "trace-mask", "trace-hide-ignored"}
 
 // retentionFlags are the flags that answer "is data stored / trained on".
-var retentionFlags = []string{"store:false", "store:true", "responses-store-default", "zdr-requested", "fine-tune-upload", "batch-upload", "provider-side-storage",
+var retentionFlags = []string{"store:false", "store:true", "responses-store-default", "zdr-requested", "fine-tune-upload", "batch-upload", "provider-side-storage", "model-kept-30d",
 	"file-upload", "file-upload:fine-tune", "file-upload:batch", "file-upload:assistants", "file-upload:user_data", "file-upload:vision", "file-upload:evals"}
 
 var kindLabel = map[string]string{"llm": "LLM / AI API", "web": "Web search / scraping", "vector-db": "Vector database", "observability": "LLM tracing", "framework": "Library", "self-hosted": "Self-hosted", "sandbox": "Agent sandbox / hosting"}
@@ -946,7 +948,8 @@ func WriteChanges(out io.Writer, old, cur *Inventory, ch []Change) error {
 		case "removed":
 			fmt.Fprintf(&w, "- **Removed:** %s.\n", c.Provider.Name)
 		case "models":
-			fmt.Fprintf(&w, "- **Models changed** for %s: %s.\n", c.Provider.Name, strings.Join(c.Models, ", "))
+			fmt.Fprintf(&w, "- **Models changed** for %s: %s.%s\n", c.Provider.Name, strings.Join(c.Models, ", "),
+				either(slices.ContainsFunc(c.Models, func(m string) bool { return m[0] == '+' && keptModel(m) }), " The new model keeps prompts for about 30 days unless you are approved for zero data retention on it. Check what you told customers.", ""))
 		case "added-customer-key":
 			fmt.Fprintf(&w, "- **Added (customer-key):** %s. Evidence: %s. The code builds its client only with a key passed in at run time; confirm your service never calls it with your own key, or treat it as a new subprocessor.\n", c.Provider.Name, mdPaths(c.Provider.Files))
 		case "removed-customer-key":
