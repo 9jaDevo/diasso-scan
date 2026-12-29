@@ -66,7 +66,7 @@ The image `registry.gitlab.com/diasso-dev1/diasso-scan` is the release binary on
 docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" registry.gitlab.com/diasso-dev1/diasso-scan .
 ```
 
-The reports end up in `./diasso-scan` in your repo. Pass `-u` so the scan runs as you. Then it can write there, and the files are yours. Each release gets its own tag, like `:v0.5.34`. Use `latest` for the newest one. It's built in [our GitLab project](https://gitlab.com/diasso-dev1/diasso-scan) from the same release files, after a checksum check.
+The reports end up in `./diasso-scan` in your repo. Pass `-u` so the scan runs as you. Then it can write there, and the files are yours. Each release gets its own tag, like `:v0.5.35`. Use `latest` for the newest one. It's built in [our GitLab project](https://gitlab.com/diasso-dev1/diasso-scan) from the same release files, after a checksum check.
 
 ## GitHub Action
 
@@ -79,7 +79,7 @@ To run the scan from [pre-commit](https://pre-commit.com), add this to `.pre-com
 ```yaml
 repos:
   - repo: https://github.com/diasso-dev/diasso-scan
-    rev: v0.5.34
+    rev: v0.5.35
     hooks:
       - id: diasso-scan
         args: [--diff, .ai-subprocessors.json, --fail-on-added]   # optional: fail a commit that adds a vendor

@@ -4,6 +4,10 @@ All notable changes to Diasso Scan, called ai-inventory before v0.4.0. Versions 
 
 ## Unreleased
 
+## v0.5.35 (2026-12-30)
+
+- Amazon Textract is found now, in Node and in Python through `boto3`. @9jaDevo added it (#125).
+
 ## v0.5.34 (2026-12-29)
 
 - If a model in your code is about to be switched off, the scan now says so in the terminal too. Before this you had to open the report to see it.
