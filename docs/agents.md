@@ -85,6 +85,23 @@ curl -fsSL -o .cursor/rules/diasso-scan.mdc https://raw.githubusercontent.com/di
 }
 ```
 
+## GitHub Copilot CLI
+
+```sh
+copilot plugin marketplace add diasso-dev/diasso-scan
+copilot plugin install diasso-scan@diasso
+```
+
+This one needs the diasso-scan binary on your PATH.
+
+## Gemini CLI
+
+```sh
+gemini extensions install https://github.com/diasso-dev/diasso-scan
+```
+
+It runs the scanner with `uvx`, so you need [uv](https://docs.astral.sh/uv/).
+
 ## Codex CLI
 
 ```sh

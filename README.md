@@ -113,7 +113,7 @@ All flags are in [docs/usage.md](docs/usage.md).
 - uses: actions/checkout@v7
   with:
     persist-credentials: false
-- uses: diasso-dev/diasso-scan@v0.5.28
+- uses: diasso-dev/diasso-scan@v0.5.29
   with:
     previous: .github/ai-subprocessors.json   # optional baseline
     fail-on-added: "true"                     # fail a PR that adds a vendor
@@ -161,7 +161,7 @@ In Claude itself, [add Diasso from the Claude directory](https://claude.ai/direc
 
 If the binary is on your PATH, use `diasso-scan mcp` without `uvx`.
 
-There's also a Claude Code plugin (`/plugin marketplace add diasso-dev/diasso-scan`) and a bundle for Claude Desktop. VS Code, Codex and an `AGENTS.md` snippet are in [docs/agents.md](docs/agents.md).
+There's also a Claude Code plugin (`/plugin marketplace add diasso-dev/diasso-scan`) and a bundle for Claude Desktop. VS Code, Copilot CLI, Codex and an `AGENTS.md` snippet are in [docs/agents.md](docs/agents.md).
 
 ## What it finds
 

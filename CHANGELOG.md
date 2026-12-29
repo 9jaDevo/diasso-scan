@@ -4,6 +4,13 @@ All notable changes to Diasso Scan, called ai-inventory before v0.4.0. Versions 
 
 ## Unreleased
 
+## v0.5.29 (2026-12-29)
+
+- Sarvam AI is found now, in Python, JavaScript or a plain request. @9jaDevo added it (#120).
+- Pydantic Logfire shows up when your code turns on its AI recording, like `logfire.instrument_openai()`. Plain logging with it doesn't count. Thanks @ds0008 (#119).
+- LangWatch is found when your Python code calls `langwatch.setup()`. Also from @ds0008 (#118).
+- Google Cloud Speech-to-Text is found now. That one is from @sarthakshetty94 (#121).
+
 ## v0.5.28 (2026-12-28)
 
 - You can install it in Gemini CLI now: `gemini extensions install https://github.com/diasso-dev/diasso-scan`. It needs [uv](https://docs.astral.sh/uv/) on your machine.
