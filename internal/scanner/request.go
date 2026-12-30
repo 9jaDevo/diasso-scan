@@ -244,8 +244,8 @@ var rustExprRe = regexp.MustCompile(`[A-Za-z_][\w.]*(?:\(\))?(?:\.\w+(?:\(\))?)*
 
 // tableSent: the URL on line i is an entry of a table (ENDPOINTS = { ... })
 // that the file indexes where a request takes its URL, or in a function that
-// returns a base URL (gpt-researcher's MiniMax endpoints). ponytail: an entry
-// is not matched to the key: every vendor in the table can be picked.
+// returns a base URL (gpt-researcher's MiniMax endpoints). ponytail: a
+// key that is not a literal is not matched: every vendor in the table can be picked.
 func tableSent(lines []string, i int, pre string) bool {
 	if !tableEntryRe.MatchString(pre) || docKeyRe.MatchString(pre) {
 		return false
@@ -257,7 +257,7 @@ func tableSent(lines []string, i int, pre string) bool {
 		}
 		ind = indentOf(lines[k])
 		if m := tableHeadRe.FindStringSubmatch(lines[k]); m != nil {
-			return tableUsed(lines, m[1], k)
+			return tableUsed(lines, m[1], tableKeyRe.FindStringSubmatch(pre), k)
 		}
 		if !tableNestRe.MatchString(lines[k]) {
 			return false
@@ -269,12 +269,15 @@ func tableSent(lines []string, i int, pre string) bool {
 var (
 	tableEntryRe = regexp.MustCompile(`["'\w]\s*:\s*$`)
 	tableHeadRe  = regexp.MustCompile(`^\s*(?:export\s+)?(?:(?:const|let|var)\s+)?([A-Za-z_$][\w$]*)\s*(?::[^={]+(?:\{[^}]*\}[^={]*)?)?=\s*\{\s*$`)
+	tableKeyRe   = regexp.MustCompile(`([\w$.-]+)["']?\s*:\s*$`)
+	tableStepRe  = regexp.MustCompile(`(?:\[|\.get\()\s*["']([^"']*)["']\s*(?:,[^()]*)?[\])]$`)
 	tableNestRe  = regexp.MustCompile(`^\s*(?:["'][^"']*["']|[\w$]+)\s*:\s*\{\s*$`)
 )
 
-func tableUsed(lines []string, name string, head int) bool {
-	// NAME[key] or NAME[a][b], used whole: not NAME[key].docs.
-	use := regexp.MustCompile(`(?:^|[^\w$.])(` + regexp.QuoteMeta(name) + `)(?:\[[^\[\]]*(?:\[[^\[\]]*\][^\[\]]*)?\])+\s*(?:[,;)+}]|$)`)
+// tableUsed: key is tableKeyRe's match for the entry the URL stands under.
+func tableUsed(lines []string, name string, key []string, head int) bool {
+	// NAME[key], NAME[a][b] or NAME.get(a, {}).get(b), used whole: not NAME[key].docs.
+	use := regexp.MustCompile(`(?:^|[^\w$.])(` + regexp.QuoteMeta(name) + `)((?:\[[^\[\]]*(?:\[[^\[\]]*\][^\[\]]*)?\]|\.get\([^()]*\))+)\s*(?:[,;)+}]|$)`)
 	for j, l := range lines {
 		if j == head || len(l) > 2000 || !strings.Contains(l, name) {
 			continue
@@ -283,6 +286,9 @@ func tableUsed(lines []string, name string, head int) bool {
 			pre := l[:m[2]]
 			if inText(pre) {
 				continue
+			}
+			if s := tableStepRe.FindStringSubmatch(l[m[4]:m[5]]); s != nil && key != nil && s[1] != key[1] {
+				continue // TABLE.get(name, {}).get("base_url") does not pick the "docs" entry
 			}
 			if sentAt(lines, j, l, m[2], false) || returnRe.MatchString(pre) && urlGetter(lines, j) || returnedAndSent(lines, j, pre) {
 				return true

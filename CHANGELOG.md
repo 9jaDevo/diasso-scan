@@ -4,6 +4,20 @@ All notable changes to Diasso Scan, called ai-inventory before v0.4.0. Versions 
 
 ## Unreleased
 
+## v0.5.36 (2026-12-30)
+
+- The terminal output now shows a file and line for each vendor. So you know where to look first.
+- If you give it a GitHub link, it now tells you where to scan that repo in the browser. You just got a path error before.
+- We missed some calls in Rust. One was a Bedrock host built with the `format` macro and then passed on in a struct. The other was a Vertex AI address that the code picks in an `if`. Both were in aichat, and they show up as called now.
+- We missed three search vendors in a Kotlin app, gpt_mobile. It passes the address to a class with a field like `endpointUrl`. That counts as a call now.
+- gpt-researcher calls MiniMax, and we said it didn't. The address was in a Python table that the code reads with `.get()`. That works now.
+- Leonardo.Ai and Vultr Serverless Inference are found now. So is Roboflow.
+- Google Cloud Translation, Document AI and Dialogflow are found now. So is Amazon Rekognition.
+
+## v0.5.35 (2026-12-30)
+
+- Amazon Textract is found now, in Node and in Python through `boto3`. @9jaDevo added it (#125).
+
 ## v0.5.34 (2026-12-29)
 
 - If a model in your code is about to be switched off, the scan now says so in the terminal too. Before this you had to open the report to see it.

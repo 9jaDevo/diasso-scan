@@ -260,7 +260,8 @@ func evidenceWord(f Finding) string {
 var servicePurpose = map[string]string{"llamacloud": "document parsing / extraction / indexing", "elevenlabs": "text-to-speech / speech AI",
 	"azure-docintel": "document parsing / OCR", "azure-vision": "image analysis",
 	"e2b": "code sandbox for AI agents (receives the code and files it runs)", "daytona": "code sandbox for AI agents (receives the code and files it runs)", "maritime": "agent hosting (receives the agent's requests and data)", "cursor": "coding agent (receives the task prompt and repository access)",
-	"mathpix": "PDF and image OCR (receives the documents)"}
+	"mathpix": "PDF and image OCR (receives the documents)", "google-documentai": "document parsing / OCR", "google-translate": "text translation",
+	"dialogflow": "chat and voice agents (receives the user's messages)", "rekognition": "image and video analysis", "roboflow": "image analysis"}
 
 func defaultPurpose(p *Provider) string {
 	switch p.Kind {

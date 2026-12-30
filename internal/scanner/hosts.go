@@ -77,8 +77,9 @@ func placeholderHost(h string) bool {
 // shareHostRe: chat-sharing services. A POST of the conversation returns a
 // share link (NextChat's share to sharegpt.com, #32): the transcript leaves,
 // but to a paste service, not a model, so it is another outbound host, not an
-// unlisted AI endpoint, whatever the payload looks like. ponytail: a list.
-var shareHostRe = regexp.MustCompile(`^(?:www\.)?sharegpt\.com$`)
+// unlisted AI endpoint, whatever the payload looks like. So is Google Cloud's
+// project admin API (goose asks it which models are allowed). ponytail: a list.
+var shareHostRe = regexp.MustCompile(`^(?:(?:www\.)?sharegpt\.com|cloudresourcemanager\.googleapis\.com)$`)
 
 // kindOf / nameOf cover the table and the synthetic "endpoint:" providers.
 func kindOf(id string) string {
@@ -135,6 +136,7 @@ var pathVendors = []struct {
 	id string
 }{
 	{regexp.MustCompile(`(?i)^(?:www\.)?googleapis\.com/customsearch/`), "google-pse"},
+	{regexp.MustCompile(`(?i)^translate\.googleapis\.com/v3(?:beta1)?/`), "google-translate"},
 	{regexp.MustCompile(`(?i)^api\.cloudflare\.com/client/v4/accounts/[^/]+/ai/`), "cloudflare-ai"},
 	{regexp.MustCompile(`(?i)^[a-z0-9*.-]+\.snowflakecomputing\.com/api/v2/cortex(?:/|$)`), "snowflake-cortex"}, // no slash: the base URL Snowflake gives for the Anthropic SDK
 	{regexp.MustCompile(`(?i)^api\.(?:[a-z0-9]+\.)?(?:datadoghq\.(?:com|eu)|ddog-gov\.com)/api/intake/llm-obs/`), "datadog-llmobs"},

@@ -43,9 +43,11 @@ type provider struct {
 // 36 = v0.5.30,
 // 37 = v0.5.31,
 // 38 = v0.5.32,
-// 39 = v0.5.33
+// 39 = v0.5.33,
+// 40 = v0.5.35,
+// 41 = v0.5.36
 // (inventories before v0.2.0 carry no version).
-const RulesVersion = 39
+const RulesVersion = 41
 
 // ponytail: a static table, not a plugin system. Adding a vendor = one entry
 // here (+ a model family below if it has proprietary model ids).
@@ -267,6 +269,8 @@ var providers = []provider{
 	{ID: "doc2x", Name: "Doc2X (PDF parsing)", Kind: "llm", Env: []string{"DOC2X_API_KEY"}, Hosts: []string{`(?:[a-z0-9-]+\.)?doc2x\.noedgeai\.com`}},
 	{ID: "mathpix", Name: "Mathpix (PDF and image OCR)", Kind: "llm", Env: []string{"MATHPIX_APP_KEY", "MATHPIX_APPKEY"}, Hosts: []string{`api\.mathpix\.com`}},
 	{ID: "textract", Name: "Amazon Textract", Kind: "llm", NPM: []string{"@aws-sdk/client-textract"}, Calls: []string{`\bclient\(\s*(?:service_name\s*=\s*)?["']textract["']`}},
+	{ID: "leonardo", Name: "Leonardo.Ai (image generation)", Kind: "llm", Py: []string{"leonardo_ai_sdk"}, Pip: []string{"leonardo-ai-sdk"}, NPM: []string{"@leonardo-ai/sdk"}, Env: []string{"LEONARDO_API_KEY"}, Hosts: []string{`cloud\.leonardo\.ai`}},
+	{ID: "vultr-inference", Name: "Vultr Serverless Inference", Kind: "llm", Env: []string{"VULTR_INFERENCE_API_KEY"}, Hosts: []string{`api\.vultrinference\.com`}},
 	// AI services that are not chat LLMs but receive customer content.
 	{ID: "llamacloud", Name: "LlamaCloud (LlamaParse / LlamaExtract / LlamaCloud Index)", Kind: "llm", Go: []string{"github.com/run-llama/llama-parse-go"},
 		Py:  []string{"llama_cloud", "llama_cloud_services", "llama_parse", "llama_index.indices.managed.llama_cloud"},
@@ -355,6 +359,20 @@ var providers = []provider{
 	{ID: "google-vision", Name: "Google Cloud Vision API", Kind: "llm", // bench run 8 X4: roboflow's OCR block
 		Py: []string{"google.cloud.vision"}, Pip: []string{"google-cloud-vision"}, NPM: []string{"@google-cloud/vision"}, Go: []string{"cloud.google.com/go/vision"},
 		Hosts: []string{`vision\.googleapis\.com`}, Calls: []string{`\bImageAnnotatorClient\(`}},
+	{ID: "google-translate", Name: "Google Cloud Translation", Kind: "llm", // v3's own host is in pathVendors: translate.googleapis.com also serves the free web widget
+		Py: []string{"google.cloud.translate", "google.cloud.translate_v2", "google.cloud.translate_v3", "google.cloud.translate_v3beta1"}, NPM: []string{"@google-cloud/translate"}, Go: []string{"cloud.google.com/go/translate"},
+		Hosts: []string{`translation\.googleapis\.com`}, Calls: []string{`\bTranslationServiceClient\(`}},
+	{ID: "google-documentai", Name: "Google Document AI", Kind: "llm",
+		Py: []string{"google.cloud.documentai", "google.cloud.documentai_v1", "google.cloud.documentai_v1beta3"}, NPM: []string{"@google-cloud/documentai"}, Go: []string{"cloud.google.com/go/documentai"},
+		Hosts: []string{`(?:(?:x0tmpl|([a-z]+(?:-[a-z]+\d+)?))-)?documentai\.googleapis\.com`, `documentai\.(?:x0tmpl|([a-z0-9-]+))\.rep\.googleapis\.com`}, Calls: []string{`\bDocumentProcessorServiceClient\(`}},
+	{ID: "dialogflow", Name: "Google Dialogflow", Kind: "llm",
+		Py:  []string{"google.cloud.dialogflow", "google.cloud.dialogflow_v2", "google.cloud.dialogflow_v2beta1", "google.cloud.dialogflowcx", "google.cloud.dialogflowcx_v3", "google.cloud.dialogflowcx_v3beta1"},
+		Pip: []string{"google-cloud-dialogflow-cx"}, NPM: []string{"@google-cloud/dialogflow", "@google-cloud/dialogflow-cx", "dialogflow"}, Go: []string{"cloud.google.com/go/dialogflow"},
+		Hosts: []string{`(?:(?:x0tmpl|([a-z]+(?:-[a-z]+\d+)?))-)?dialogflow\.googleapis\.com`, `dialogflow\.(?:x0tmpl|([a-z0-9-]+))\.rep\.googleapis\.com`}},
+	{ID: "rekognition", Name: "Amazon Rekognition", Kind: "llm", NPM: []string{"@aws-sdk/client-rekognition"}, Go: []string{"github.com/aws/aws-sdk-go-v2/service/rekognition"},
+		Hosts: []string{`rekognition\.(?:x0tmpl|([a-z]{2}(?:-[a-z]+)+-\d))\.amazonaws\.com`}, Calls: []string{`\bclient\(\s*(?:service_name\s*=\s*)?["']rekognition["']`}},
+	{ID: "roboflow", Name: "Roboflow", Kind: "llm", Py: []string{"roboflow"}, NPM: []string{"@roboflow/inference-sdk", "roboflow"}, // Python's inference_sdk also talks to a server you host: its api_url decides
+		Env: []string{"ROBOFLOW_API_KEY"}, Hosts: []string{`(?:api|serverless|detect|outline|classify)\.roboflow\.com`}, Calls: []string{`\bRoboflow\(`}},
 	{ID: "google-speech", Name: "Google Cloud Speech-to-Text", Kind: "llm",
 		Py: []string{"google.cloud.speech"}, Pip: []string{"google-cloud-speech"}, NPM: []string{"@google-cloud/speech"},
 		Hosts: []string{`speech\.googleapis\.com`}, Calls: []string{`\bSpeechClient\(`}},

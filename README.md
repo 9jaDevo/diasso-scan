@@ -11,21 +11,24 @@
 
 Which AI vendors and models does this repo use? Diasso Scan lists each one with its file and line, and tells you if a model is about to stop.
 
+Want to try it first? Paste a public GitHub repo at [diasso.dev/scan](https://diasso.dev/scan/). It runs on our server, so you don't install anything.
+
 [![CI](https://github.com/diasso-dev/diasso-scan/actions/workflows/ci.yml/badge.svg)](https://github.com/diasso-dev/diasso-scan/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/diasso-dev/diasso-scan)](https://github.com/diasso-dev/diasso-scan/releases)
 [![Go Reference](https://pkg.go.dev/badge/github.com/diasso-dev/diasso-scan.svg)](https://pkg.go.dev/github.com/diasso-dev/diasso-scan)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-diasso-dev-diasso-scan-98694d07/badge.svg)](https://www.tensorblock.co/mcp/servers/github-diasso-dev-diasso-scan-98694d07)
 [![diasso-scan MCP server](https://glama.ai/mcp/servers/diasso-dev/diasso-scan/badges/score.svg)](https://glama.ai/mcp/servers/diasso-dev/diasso-scan)
+[![Open Source Alternatives](https://www.opensourcealternatives.to/badge-osa.svg)](https://www.opensourcealternatives.to)
 
 </div>
 
 ```console
 $ git clone --depth 1 https://github.com/diasso-dev/notes-ai-demo
 $ uvx diasso-scan notes-ai-demo
-Anthropic                           8 refs  claude-haiku-5-5
-Langfuse                           12 refs  -
-OpenAI                             14 refs  gpt-6-luna, text-embedding-3-small
+Anthropic                           8 refs  worker/summarize.py:8         claude-haiku-5-5
+Langfuse                           12 refs  app/api/feedback/route.ts:22  -
+OpenAI                             14 refs  app/api/ask/route.ts:25       gpt-6-luna, text-embedding-3-small
 3 AI subprocessors, 0 more to confirm, 0 customer-key providers (see AI-SUBPROCESSORS.md), 25 files scanned (14 skipped by type) -> diasso-scan
 ```
 
@@ -37,13 +40,13 @@ Each count comes with the lines behind it. A few of the 14 OpenAI lines from `di
 - `lib/ai/openai.ts:4` model `gpt-6-luna`
 ```
 
-notes-ai-demo is a small app we keep public for this. Output is from v0.5.5. Unedited reports for three bigger public repos are in [`examples/`](examples/).
+notes-ai-demo is a small app we keep public for this. Output is from v0.5.36. Unedited reports for three bigger public repos are in [`examples/`](examples/).
 
 Run it to see which AI vendors and models are in a codebase, where the code calls them, and which ones get prompts or user data. It covers LLM APIs like OpenAI and Anthropic, plus vector stores and tracing tools ([full list](docs/vendors.md)). What each vendor keeps by default is on our [provider pages](https://diasso.dev/providers/), with links to the vendor's own terms.
 
 From the same scan it writes an AI subprocessor list and draft answers to 31 AI questionnaire rows. That's what a customer's security review ends up asking for.
 
-It only reads files. It doesn't run your code or call any vendor, so nothing leaves your machine unless you run `diasso-scan push drata`, which sends the report to the Drata URL you set. To try it without installing, paste a public GitHub repo at [diasso.dev/scan](https://diasso.dev/scan/); it runs the same scanner.
+It only reads files. It doesn't run your code or call any vendor, so nothing leaves your machine unless you run `diasso-scan push drata`, which sends the report to the Drata URL you set.
 
 How is this different from an SBOM or AI-BOM? Those list the AI packages you depend on. Diasso Scan reports the vendors your code actually calls, each with its file and line. Vendors it only sees named (an import, a model id, an env var) go in a separate list for you to confirm. That split is what a subprocessor list needs.
 
@@ -115,10 +118,16 @@ All flags are in [docs/usage.md](docs/usage.md).
 - uses: actions/checkout@v7
   with:
     persist-credentials: false
-- uses: diasso-dev/diasso-scan@v0.5.34
+- uses: diasso-dev/diasso-scan@v0.5.36
   with:
     previous: .github/ai-subprocessors.json   # optional baseline
     fail-on-added: "true"                     # fail a PR that adds a vendor
+```
+
+You need a baseline first. Run this in your repo, then commit the file it copies:
+
+```sh
+uvx diasso-scan . --out /tmp/diasso-scan && cp /tmp/diasso-scan/ai-subprocessors.json .github/
 ```
 
 On pull requests it reads the baseline from the base branch, so a PR can't add a vendor and update the baseline in one go.
@@ -178,7 +187,7 @@ Python, JS/TS, Go, Ruby and Rust get a full read. So do notebooks and the script
 
 ## Limits
 
-- It matches patterns with regexes and does no data-flow analysis. It follows a host from a constant to a request within one file, and no further. A model or endpoint loaded from a database or runtime config is invisible to it.
+- It matches patterns with regexes and does no data-flow analysis. It follows a host from a constant to a request in the same file. The constant can also sit in a file you import, one import deep. That works in Python, TypeScript and Go. So far, not in the others. A model or endpoint loaded from a database or runtime config is invisible to it.
 - Code shows what you ask a vendor for. It can't show what the vendor keeps, your DPA or your account settings. You confirm the final list.
 - It skips tests, comments, Markdown, `node_modules`, `vendor/`, `.env` files, files over 512 KB and JSON or YAML data files over 256 KB. The report header counts what it skipped.
 - If an app lets the user pick a provider, you get every provider the code can reach. It can't tell which one is the default.
